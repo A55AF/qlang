@@ -243,3 +243,53 @@ Measurement counts over 1000 shots:
   RES = 00: 502 (0.5020)
   RES = 11: 498 (0.4980)
 ```
+
+---
+
+## Requirements Checklist
+
+How each item in the project document is covered.
+
+**Phase 1: Quantum Assembler**
+
+| Requirement | Where |
+| :--- | :--- |
+| Instruction set based on Chapter 7 | `INITIALIZE`, `SELECT`, `APPLY`, `MEASURE`, `CONCAT`, `TENSOR`, `INVERSE`, `CONTROL` (`src/assembler.py`, `src/gates.py`) |
+| Initialize quantum registers | `INITIALIZE R <size>` or `INITIALIZE R [bits]` |
+| Gates on single or multiple qubits | `APPLY U R`, with 1-, 2- and 3-qubit built-ins and `TENSOR` for wider gates |
+| Controlled operations | `CONTROL`, `CNOT`, `TOFFOLI` |
+| Select qubits from a register | `SELECT S R <offset> <count>` (nestable) |
+| Measure qubits and store results | `MEASURE R RES` |
+| Parse and validate instructions | `assemble()` raises `AssemblerError` with the line number |
+| Detect invalid instructions, operands and qubit indices | Unknown instructions, wrong operand counts, undefined names, dimension mismatches, out-of-range `SELECT` (`tests/test_assembler.py`, `examples/invalid_qubit_index.ql`) |
+
+**Phase 2: Quantum Computer Emulator**
+
+| Requirement | Where |
+| :--- | :--- |
+| State-vector representation | `QuantumRegister.state` (`src/emulator.py`) |
+| Configurable number of qubits | Any register size; tested with 1–5 qubits, runs 20 qubits in under a second |
+| Gates implemented with matrix operations | `build_matrix` (`src/matrices.py`); `QuantumRegister.apply` |
+| Single- and multi-qubit gates on the right qubits | Subregister offset handling, `test_reshape_apply_matches_identity_padding` |
+| Controlled operations | `controlled()` in `src/matrices.py`; CNOT/Toffoli truth-table tests |
+| Measurement probabilities from amplitudes | `QuantumRegister.probabilities` ($|c_x|^2$) |
+| Simulated measurement | `QuantumRegister.measure` (random choice by probability, then collapse) |
+| Display final state and results | `--run` / `--trace` / `--shots` CLI output |
+
+**Constraints and deliverables**
+
+| Item | Where |
+| :--- | :--- |
+| No Qiskit/Cirq or other quantum framework | Only `numpy` (allowed) and `pytest` in `requirements.txt` |
+| All gates and operations implemented by us | `src/matrices.py`, `src/emulator.py` |
+| Assembler and emulator work together | `python -m src program.ql --run` assembles, then executes |
+| Correctness shown with circuits and test cases | `tests/` (48 tests) and `examples/` |
+| Source code, language documentation, examples with results | `src/`, this README, `examples/` + `examples/outputs/` |
+
+## Assumptions and Known Limitations
+
+- **Conventions follow this README, not a re-check of the book.** `CONCAT A B` is the matrix product $A \cdot B$ (so `B` acts first), qubit 0 is the leftmost bit, and `CONTROL` uses qubit 0 as the control. If Chapter 7 defines any of these differently, `src/matrices.py` is the single place to change.
+- **`SELECT` picks a contiguous range of qubits.** Gates between non-adjacent qubits (e.g. CNOT from qubit 0 to qubit 2) need `SWAP`s to bring them together first.
+- **Gate application uses a reshape instead of the full $I \otimes U \otimes I$ matrix.** The result is identical (proved by a test against `expand_operator`), but the large matrix is never built, so memory stays small.
+- **Phase 1 validation has only starter tests** (`tests/test_assembler.py`); expanded edge-case tests are still on the TODO list.
+- **Measurement is random.** Use `--seed` for repeatable output. With `--shots`, each classical variable's outcomes are counted separately, so correlations between variables (e.g. `FIRST == SECOND`) are not visible in the counts; `test_partial_measurement_collapses_rest_of_register` checks them instead.
