@@ -1,0 +1,31 @@
+$ python -m src examples/partial_measure.ql --run --trace --seed 7 --shots 1000
+Execution trace:
+  [2] INITIALIZE R |00>
+        R = (1.0000)|00>
+  [3] DEFINE_UNITARY (no state change)
+        R = (1.0000)|00>
+  [4] APPLY HI -> R[0:2]
+        R = (0.7071)|00> + (0.7071)|10>
+  [5] APPLY CNOT -> R[0:2]
+        R = (0.7071)|00> + (0.7071)|11>
+  [6] SELECT (no state change)
+        R = (0.7071)|00> + (0.7071)|11>
+  [7] SELECT (no state change)
+        R = (0.7071)|00> + (0.7071)|11>
+  [8] MEASURE R[0:1] -> FIRST = 1
+        R = (1.0000)|11>
+  [9] MEASURE R[1:2] -> SECOND = 1
+        R = (1.0000)|11>
+Final quantum state:
+  R (2q) = (1.0000)|11>
+Probabilities:
+  R |11>: 1.0000
+Measurement results:
+  FIRST = 1
+  SECOND = 1
+Measurement counts over 1000 shots:
+  FIRST = 0: 511 (0.5110)
+  FIRST = 1: 489 (0.4890)
+  SECOND = 0: 511 (0.5110)
+  SECOND = 1: 489 (0.4890)
+(exit 0)

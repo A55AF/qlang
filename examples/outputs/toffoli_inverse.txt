@@ -1,0 +1,42 @@
+$ python -m src examples/toffoli_inverse.ql --run --trace --seed 7 --shots 1000
+Execution trace:
+  [2] INITIALIZE R |110>
+        R = (1.0000)|110>
+  [3] APPLY TOFFOLI -> R[0:3]
+        R = (1.0000)|111>
+  [4] MEASURE R[0:3] -> AFTER_TOFFOLI = 111
+        R = (1.0000)|111>
+  [5] INITIALIZE R2 |01>
+        R = (1.0000)|111>
+        R2 = (1.0000)|01>
+  [6] DEFINE_UNITARY (no state change)
+        R = (1.0000)|111>
+        R2 = (1.0000)|01>
+  [7] DEFINE_UNITARY (no state change)
+        R = (1.0000)|111>
+        R2 = (1.0000)|01>
+  [8] DEFINE_UNITARY (no state change)
+        R = (1.0000)|111>
+        R2 = (1.0000)|01>
+  [9] APPLY B -> R2[0:2]
+        R = (1.0000)|111>
+        R2 = (0.3536+0.6124i)|01> + (0.3536+0.6124i)|10>
+  [10] APPLY BINV -> R2[0:2]
+        R = (1.0000)|111>
+        R2 = (1.0000)|01>
+  [11] MEASURE R2[0:2] -> ROUND_TRIP = 01
+        R = (1.0000)|111>
+        R2 = (1.0000)|01>
+Final quantum state:
+  R (3q) = (1.0000)|111>
+  R2 (2q) = (1.0000)|01>
+Probabilities:
+  R |111>: 1.0000
+  R2 |01>: 1.0000
+Measurement results:
+  AFTER_TOFFOLI = 111
+  ROUND_TRIP = 01
+Measurement counts over 1000 shots:
+  AFTER_TOFFOLI = 111: 1000 (1.0000)
+  ROUND_TRIP = 01: 1000 (1.0000)
+(exit 0)

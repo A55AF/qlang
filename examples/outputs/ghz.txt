@@ -1,0 +1,32 @@
+$ python -m src examples/ghz.ql --run --trace --seed 7 --shots 1000
+Execution trace:
+  [2] INITIALIZE R |0000>
+        R = (1.0000)|0000>
+  [3] SELECT (no state change)
+        R = (1.0000)|0000>
+  [4] APPLY H -> R[0:1]
+        R = (0.7071)|0000> + (0.7071)|1000>
+  [5] SELECT (no state change)
+        R = (0.7071)|0000> + (0.7071)|1000>
+  [6] SELECT (no state change)
+        R = (0.7071)|0000> + (0.7071)|1000>
+  [7] SELECT (no state change)
+        R = (0.7071)|0000> + (0.7071)|1000>
+  [8] APPLY CNOT -> R[0:2]
+        R = (0.7071)|0000> + (0.7071)|1100>
+  [9] APPLY CNOT -> R[1:3]
+        R = (0.7071)|0000> + (0.7071)|1110>
+  [10] APPLY CNOT -> R[2:4]
+        R = (0.7071)|0000> + (0.7071)|1111>
+  [11] MEASURE R[0:4] -> RES = 1111
+        R = (1.0000)|1111>
+Final quantum state:
+  R (4q) = (1.0000)|1111>
+Probabilities:
+  R |1111>: 1.0000
+Measurement results:
+  RES = 1111
+Measurement counts over 1000 shots:
+  RES = 0000: 502 (0.5020)
+  RES = 1111: 498 (0.4980)
+(exit 0)

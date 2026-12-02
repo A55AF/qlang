@@ -1,0 +1,26 @@
+$ python -m src examples/deutsch.ql --run --trace --seed 7 --shots 1000
+Execution trace:
+  [4] INITIALIZE R |01>
+        R = (1.0000)|01>
+  [5] DEFINE_UNITARY (no state change)
+        R = (1.0000)|01>
+  [6] APPLY HH -> R[0:2]
+        R = (0.5000)|00> + (-0.5000)|01> + (0.5000)|10> + (-0.5000)|11>
+  [7] APPLY CNOT -> R[0:2]
+        R = (0.5000)|00> + (-0.5000)|01> + (-0.5000)|10> + (0.5000)|11>
+  [8] SELECT (no state change)
+        R = (0.5000)|00> + (-0.5000)|01> + (-0.5000)|10> + (0.5000)|11>
+  [9] APPLY H -> R[0:1]
+        R = (0.7071)|10> + (-0.7071)|11>
+  [10] MEASURE R[0:1] -> IS_BALANCED = 1
+        R = (0.7071)|10> + (-0.7071)|11>
+Final quantum state:
+  R (2q) = (0.7071)|10> + (-0.7071)|11>
+Probabilities:
+  R |10>: 0.5000
+  R |11>: 0.5000
+Measurement results:
+  IS_BALANCED = 1
+Measurement counts over 1000 shots:
+  IS_BALANCED = 1: 1000 (1.0000)
+(exit 0)

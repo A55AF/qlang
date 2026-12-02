@@ -1,14 +1,13 @@
 # Quantum Computer Assembler and Emulator (`qlang`)
 
-> **Status: Under Construction**
-> Phase 1 (Quantum Assembler core + CLI) is implemented. Expanded Phase 1 unit tests and Phase 2 (Quantum Computer Emulator) are still in progress.
+> **Status:** Phase 1 (Quantum Assembler) and Phase 2 (state-vector Quantum Computer Emulator) are implemented. Expanded Phase 1 edge-case tests are still in progress.
 
 A from-scratch **Quantum Computer Assembler and Emulator** in Python modeled on Chapter 7 (*Programming Languages* / QRAM model) of *Quantum Computing for Computer Scientists* (Yanofsky & Mannucci).
 
 **Project Constraints:**
 - Built completely from scratch without Qiskit, Cirq, PennyLane, or any external quantum computing library.
 - **Phase 1 (Assembler):** Uses the Python standard library only at runtime (`pytest` for testing).
-- **Phase 2 (Emulator, planned):** Will use `NumPy` for linear algebra and state-vector matrix operations.
+- **Phase 2 (Emulator):** Uses `NumPy` only for general linear algebra (arrays, `kron`, matrix products). Every gate and operation is implemented in this repo.
 
 ---
 
@@ -31,11 +30,14 @@ A from-scratch **Quantum Computer Assembler and Emulator** in Python modeled on 
 ### Phase 1 (Remaining)
 - [ ] Expand `tests/test_assembler.py` with full Chapter 7 edge cases (Exercise 7.2.1, Example 7.2.3, Exercise 7.2.4, angle parsing edge cases, invalid `I<n>` sizes, and CLI tests).
 
-### Phase 2 (Quantum Computer Emulator — Planned)
-- [ ] Represent $N$-qubit quantum registers as $2^N$-element complex state vectors using `NumPy` (configurable $N$).
-- [ ] Build unitary matrices for primitive gates (`H`, `R_(theta)`, `I_n`, `CNOT`, `X`, `Y`, `Z`, `S`, `T`, `SWAP`, `TOFFOLI`).
-- [ ] Evaluate composite unitary expressions (`CONCAT`, `TENSOR`, `INVERSE`, `CONTROL`) and identity-pad subregister operations ($I \otimes U \otimes I$).
-- [ ] Compute outcome probabilities ($|c_x|^2$), simulate full and partial register measurements with state collapse, and print state evolution and classical results.
+### Phase 2 (Quantum Computer Emulator — Implemented)
+- [x] $N$-qubit registers stored as $2^N$-element complex state vectors (any $N \ge 1$, one vector per register).
+- [x] Unitary matrices for every built-in gate (`src/matrices.py`).
+- [x] Composite unitaries: `CONCAT` → $U_1 U_2$, `TENSOR` → $U_1 \otimes U_2$, `INVERSE` → $U_1^\dagger$, `CONTROL` → $|0\rangle\langle 0| \otimes I + |1\rangle\langle 1| \otimes U_1$.
+- [x] Applying gates to subregisters, equivalent to $I \otimes U \otimes I$ (see below).
+- [x] Outcome probabilities $|c_x|^2$, full and partial measurement with collapse and renormalization, seeded randomness, multi-shot counts.
+- [x] CLI display of the final state, probabilities, measurement results, and an optional per-instruction trace.
+- [x] Correctness tests (`tests/test_emulator.py`) and example programs with recorded outputs (`examples/`).
 
 ---
 
@@ -50,10 +52,14 @@ qlang/
 │   ├── __main__.py          # CLI entry point (python -m src)
 │   ├── assembler.py         # Line tokenizer, symbol table, and semantic validator
 │   ├── gates.py             # Built-in gates, angle parser, and reserved-name checks
-│   └── program.py           # Program IR, operations, errors, and warnings
+│   ├── program.py           # Program IR, operations, errors, and warnings
+│   ├── matrices.py          # Phase 2: gate matrices and composite unitary builder
+│   └── emulator.py          # Phase 2: state-vector registers, gate application, measurement
+├── examples/                # Sample .ql programs; outputs/ holds their recorded runs
 └── tests/
     ├── __init__.py
-    └── test_assembler.py    # Starter pytest tests for the assembler
+    ├── test_assembler.py    # Starter pytest tests for the assembler
+    └── test_emulator.py     # Emulator correctness tests (gates, circuits, measurement, CLI)
 ```
 
 ---
@@ -63,7 +69,7 @@ qlang/
 ### 1. Environment Setup
 ```bash
 python -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt     # Windows: .venv\Scripts\pip ...
 ```
 
 ### 2. Run Automated Tests
@@ -83,12 +89,33 @@ Quick check from `stdin`:
 printf "INITIALIZE R 2\nU TENSOR H H\nAPPLY U R\nMEASURE R RES\n" | .venv/bin/python -m src -
 ```
 
-### 4. Python API
-```python
-from src import AssemblerError, assemble
+### 4. Run Programs on the Emulator
+```bash
+.venv/bin/python -m src examples/bell.ql --run                          # run once
+.venv/bin/python -m src examples/bell.ql --run --seed 7                 # reproducible measurement
+.venv/bin/python -m src examples/bell.ql --shots 1000                   # outcome counts over 1000 runs
+.venv/bin/python -m src examples/bell.ql --trace                        # state after every instruction
+```
 
-program = assemble("INITIALIZE R 2\nU TENSOR H H\nAPPLY U R\nMEASURE R RES\n")
-print(program.format_summary())
+| Flag | Meaning |
+| :--- | :--- |
+| `--run` | Execute the program and print the final state, probabilities, and measurement results. |
+| `--seed N` | Seed the random number generator used for measurement. |
+| `--shots N` | Also run the program `N` times and print how often each result occurred. |
+| `--trace` | Print the state of every register after each instruction. |
+| `--precision N` | Decimal places shown (default 4). |
+
+Without `--run`, `--shots`, or `--trace` the CLI only validates (Phase 1 behavior).
+
+### 5. Python API
+```python
+from src import assemble, run_program, Emulator
+
+program = assemble("INITIALIZE R 2\nU TENSOR H I\nAPPLY U R\nAPPLY CNOT R\nMEASURE R RES\n")
+result = run_program(program, seed=1)
+print(result.format_report())            # final state, probabilities, results
+print(result.registers["R"].state)       # raw NumPy state vector
+print(Emulator(seed=1).run_shots(program, 1000))   # {'RES': Counter({'00': ..., '11': ...})}
 ```
 
 ---
@@ -108,11 +135,15 @@ print(program.format_summary())
 | Inverse | `<U> INVERSE <U1>` | Adjoint $U_1^\dagger$ (same qubit count as `U1`). |
 | Controlled-$U$ | `<U> CONTROL <U1>` | Controlled gate $C(U_1)$ (`1 + qubits(U1)` qubits: qubit 0 is control). |
 
+### Qubit Ordering
+Qubit 0 is the **leftmost** (most significant) bit. A register in state $|q_0 q_1 \dots q_{n-1}\rangle$ is stored at index `int("q0q1...", 2)` of its state vector, so `INITIALIZE R [01]` means $q_0 = 0$, $q_1 = 1$. `U1 TENSOR U2` puts `U1` on the first (leftmost) qubits.
+
 ### Built-in Gates
 - **Single-qubit (`1q`):** `H`, `X`, `Y`, `Z`, `S`, `T`, `I` (alias for `I2`)
 - **Multi-qubit:** `CNOT` (`2q`), `SWAP` (`2q`), `TOFFOLI` (`3q`)
 - **Identity family:** `I<n>` where $n = 2^k \ge 2$ (`I2` = `1q`, `I4` = `2q`, `I8` = `3q`, ...)
-- **Phase shift (`1q`):** `R_(<theta>)` accepting numbers (`0`, `1.57`, `-0.5`) or `pi` expressions (`pi`, `-pi/2`, `pi/4`, `2*pi/3`)
+- **Gate conventions:** `CNOT` = control q0, target q1. `TOFFOLI` = controls q0, q1, target q2. `CONTROL U` = control q0, `U` on the remaining qubits.
+- **Phase shift (`1q`):** $R_\theta = \begin{pmatrix}1 & 0\\ 0 & e^{i\theta}\end{pmatrix}$, written `R_(<theta>)` accepting numbers (`0`, `1.57`, `-0.5`) or `pi` expressions (`pi`, `-pi/2`, `pi/4`, `2*pi/3`)
 
 ### Lexical, Naming, and Validation Rules
 - **Comments & lines:** `#` starts a comment anywhere on a line; blank lines are ignored while preserving 1-based line numbers.
@@ -173,4 +204,42 @@ APPLY H R
 Output (`stderr`, `exit 1`):
 ```text
 Error: Line 2: Dimension mismatch in APPLY: 'H' operates on 1 qubit(s), but 'R' has 2
+```
+
+---
+
+## How the Emulator Works (Phase 2)
+
+1. **`INITIALIZE R [bits]`** creates a state vector of $2^n$ zeros with a single `1` at index `int(bits, 2)`.
+2. **Unitary definitions** (`CONCAT`, `TENSOR`, `INVERSE`, `CONTROL`) are turned into matrices by `build_matrix` (`src/matrices.py`), recursively and cached.
+3. **`APPLY U S`** where `S` covers qubits `[k, k+m)` of an `n`-qubit register computes
+   $|\psi'\rangle = (I_{2^k} \otimes U \otimes I_{2^{n-k-m}})\,|\psi\rangle$.
+   Instead of building the full $2^n \times 2^n$ matrix, the state is reshaped to shape $(2^k, 2^m, 2^{n-k-m})$ and $U$ is multiplied into the middle axis. This gives exactly the same result (checked in `test_reshape_apply_matches_identity_padding` against `expand_operator`) while using far less memory, so registers of 20+ qubits stay practical.
+4. **`MEASURE S RES`** computes $P(x) = \sum |c_k|^2$ over all basis states `k` whose selected bits equal `x`, picks `x` at random with those probabilities, sets every inconsistent amplitude to 0, renormalizes by $\sqrt{P(x)}$, and stores the bitstring `x` in `RES`.
+5. After every `APPLY` the emulator checks that the state is still normalized.
+
+## Example Programs
+
+Each file in `examples/` has a recorded run in `examples/outputs/` (produced with `--run --trace --seed 7 --shots 1000`).
+
+| Program | What it shows | Expected result |
+| :--- | :--- | :--- |
+| `bell.ql` | Entanglement with `H` + `CNOT` | `00` or `11`, ~50% each |
+| `ghz.ql` | 4-qubit GHZ via `SELECT` + chained `CNOT` | `0000` or `1111`, ~50% each |
+| `superposition.ql` | `H⊗H⊗H` on 3 qubits | all 8 outcomes, ~1/8 each |
+| `interference.ql` | `H·R_(π)·H = X` | always `1` |
+| `toffoli_inverse.ql` | `TOFFOLI` truth table and `INVERSE` undoing a circuit | `111`, then `01` |
+| `partial_measure.ql` | Measuring one qubit of a Bell pair collapses the other | `FIRST == SECOND` every run |
+| `deutsch.ql` | Deutsch's algorithm, balanced oracle `f(x)=x` | always `1` |
+| `invalid_qubit_index.ql` | Assembler rejects an out-of-range `SELECT` | error, exit 1 |
+
+Excerpt (`bell.ql`):
+```text
+Final quantum state:
+  R (2q) = (1.0000)|11>
+Measurement results:
+  RES = 11
+Measurement counts over 1000 shots:
+  RES = 00: 502 (0.5020)
+  RES = 11: 498 (0.4980)
 ```

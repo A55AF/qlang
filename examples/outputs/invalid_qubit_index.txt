@@ -1,0 +1,3 @@
+$ python -m src examples/invalid_qubit_index.ql --run --trace --seed 7 --shots 1000
+Error: Line 3: SELECT range [1:3] exceeds size 2 of 'R'
+(exit 1)
