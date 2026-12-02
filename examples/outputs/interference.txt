@@ -1,0 +1,21 @@
+$ python -m src examples/interference.ql --run --trace --seed 7 --shots 1000
+Execution trace:
+  [2] INITIALIZE R |0>
+        R = (1.0000)|0>
+  [3] DEFINE_UNITARY (no state change)
+        R = (1.0000)|0>
+  [4] DEFINE_UNITARY (no state change)
+        R = (1.0000)|0>
+  [5] APPLY U -> R[0:1]
+        R = (1.0000)|1>
+  [6] MEASURE R[0:1] -> RES = 1
+        R = (1.0000)|1>
+Final quantum state:
+  R (1q) = (1.0000)|1>
+Probabilities:
+  R |1>: 1.0000
+Measurement results:
+  RES = 1
+Measurement counts over 1000 shots:
+  RES = 1: 1000 (1.0000)
+(exit 0)

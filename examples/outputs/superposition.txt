@@ -1,0 +1,28 @@
+$ python -m src examples/superposition.ql --run --trace --seed 7 --shots 1000
+Execution trace:
+  [2] INITIALIZE R |000>
+        R = (1.0000)|000>
+  [3] DEFINE_UNITARY (no state change)
+        R = (1.0000)|000>
+  [4] DEFINE_UNITARY (no state change)
+        R = (1.0000)|000>
+  [5] APPLY HHH -> R[0:3]
+        R = (0.3536)|000> + (0.3536)|001> + (0.3536)|010> + (0.3536)|011> + (0.3536)|100> + (0.3536)|101> + (0.3536)|110> + (0.3536)|111>
+  [6] MEASURE R[0:3] -> RES = 101
+        R = (1.0000)|101>
+Final quantum state:
+  R (3q) = (1.0000)|101>
+Probabilities:
+  R |101>: 1.0000
+Measurement results:
+  RES = 101
+Measurement counts over 1000 shots:
+  RES = 000: 124 (0.1240)
+  RES = 001: 133 (0.1330)
+  RES = 010: 122 (0.1220)
+  RES = 011: 123 (0.1230)
+  RES = 100: 126 (0.1260)
+  RES = 101: 118 (0.1180)
+  RES = 110: 133 (0.1330)
+  RES = 111: 121 (0.1210)
+(exit 0)
