@@ -1,6 +1,4 @@
-"""CLI entry point: validate (Phase 1) and optionally execute (Phase 2) quantum assembly."""
-
-from __future__ import annotations
+"""CLI entry point for assembling and running quantum programs."""
 
 import argparse
 import json
@@ -13,10 +11,9 @@ from src.program import AssemblerError
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Parse a quantum assembly file (or '-' for stdin), then validate or run it."""
     parser = argparse.ArgumentParser(
         prog="python -m src",
-        description="Assemble, validate, and emulate a Chapter 7 quantum assembly program.",
+        description="Assemble, validate, and run quantum assembly programs.",
     )
     parser.add_argument("source", help="Path to assembly file, or '-' to read from stdin.")
     parser.add_argument(
@@ -77,7 +74,8 @@ def main(argv: list[str] | None = None) -> int:
             for step in result.trace:
                 print(f"  [{step.line_no}] {step.description}")
                 for name, state in step.states.items():
-                    reg = QuantumRegister(name=name, size=int(state.size).bit_length() - 1, state=state)
+                    size = int(state.size).bit_length() - 1
+                    reg = QuantumRegister(name=name, size=size, state=state)
                     print(f"        {name} = {reg.format_state(args.precision)}")
         print(result.format_report(args.precision))
 

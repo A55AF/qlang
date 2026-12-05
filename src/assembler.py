@@ -1,6 +1,4 @@
-"""Line-oriented parser and semantic validator for Chapter 7 quantum assembly."""
-
-from __future__ import annotations
+"""Parser and semantic validator for quantum assembly."""
 
 import re
 from pathlib import Path
@@ -32,29 +30,27 @@ _UNITARY_MACRO_OPS = UNARY_UNITARY_OPS | BINARY_UNITARY_OPS
 
 
 def _tokenize_line(raw_line: str, line_no: int) -> list[str]:
-    """Strip # comments and split tokens while preserving R_(...) parentheses."""
+    """Strip # comments and split on whitespace outside parentheses."""
     code = raw_line.split("#", 1)[0]
     tokens: list[str] = []
     current: list[str] = []
-    paren_depth = 0
+    depth = 0
 
     for ch in code:
-        if ch == "(":
-            paren_depth += 1
-            current.append(ch)
-        elif ch == ")":
-            paren_depth -= 1
-            if paren_depth < 0:
-                raise AssemblerError(line_no, "Unexpected ')'", raw_line)
-            current.append(ch)
-        elif ch.isspace() and paren_depth == 0:
+        if ch.isspace() and depth == 0:
             if current:
                 tokens.append("".join(current))
                 current.clear()
-        else:
-            current.append(ch)
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                raise AssemblerError(line_no, "Unexpected ')'", raw_line)
+        current.append(ch)
 
-    if paren_depth != 0:
+    if depth != 0:
         raise AssemblerError(line_no, "Unclosed '(' in instruction", raw_line)
     if current:
         tokens.append("".join(current))
@@ -114,8 +110,6 @@ def _parse_init_spec(token: str, line_no: int, raw_line: str) -> tuple[int, str]
 
 
 class _AssemblerState:
-    """Mutable symbol state tracked across a single assembly pass."""
-
     def __init__(self) -> None:
         self.program = Program()
         self.symbol_kinds: dict[str, tuple[str, int]] = {}
@@ -123,9 +117,7 @@ class _AssemblerState:
 
     def bind_symbol(self, name: str, kind: str, line_no: int, raw_line: str) -> None:
         if not _IDENTIFIER_RE.match(name):
-            raise AssemblerError(
-                line_no, f"Invalid {kind} identifier '{name}'", raw_line
-            )
+            raise AssemblerError(line_no, f"Invalid {kind} identifier '{name}'", raw_line)
         if is_reserved_name(name):
             raise AssemblerError(
                 line_no,
@@ -133,9 +125,8 @@ class _AssemblerState:
                 raw_line,
             )
 
-        existing = self.symbol_kinds.get(name)
-        if existing is not None:
-            prev_kind, prev_line = existing
+        if name in self.symbol_kinds:
+            prev_kind, prev_line = self.symbol_kinds[name]
             if prev_kind != kind:
                 raise AssemblerError(
                     line_no,
@@ -217,7 +208,7 @@ class _AssemblerState:
             name = tokens[1]
             size, bits = _parse_init_spec(tokens[2], line_no, raw_line)
             self.bind_symbol(name, "register", line_no, raw_line)
-            # Detach old slices of R so Phase 2 cannot index past a re-sized register.
+            # Invalidate slices of R in case the new register is smaller.
             stale = [
                 sub_name
                 for sub_name, sub in self.program.subregisters.items()
@@ -230,9 +221,8 @@ class _AssemblerState:
             reg = RegisterInfo(name=name, size=size, initial_bits=bits, defined_line=line_no)
             self.program.registers[name] = reg
             self.program.instructions.append(InitOp(line_no=line_no, register=reg))
-            return
 
-        if op == "SELECT":
+        elif op == "SELECT":
             _require_arity(
                 tokens, 5, "SELECT <S> <R> <OFFSET> <NUMQUBITS>", line_no, raw_line
             )
@@ -259,9 +249,8 @@ class _AssemblerState:
             )
             self.program.subregisters[sub_name] = sub
             self.program.instructions.append(SelectOp(line_no=line_no, subregister=sub))
-            return
 
-        if op == "APPLY":
+        elif op == "APPLY":
             _require_arity(tokens, 3, "APPLY <U> <R>", line_no, raw_line)
             unitary_token, target_name = tokens[1], tokens[2]
             expr = self.resolve_unitary(unitary_token, line_no, raw_line)
@@ -285,26 +274,25 @@ class _AssemblerState:
                     num_qubits=target_size,
                 )
             )
-            return
 
-        # op == "MEASURE"
-        _require_arity(tokens, 3, "MEASURE <R> <RES>", line_no, raw_line)
-        target_name, dest = tokens[1], tokens[2]
-        root_name, offset, target_size = self.resolve_target(
-            target_name, line_no, raw_line
-        )
-        self.bind_symbol(dest, "classical", line_no, raw_line)
-        self.program.classical_vars[dest] = target_size
-        self.program.instructions.append(
-            MeasureOp(
-                line_no=line_no,
-                target_name=target_name,
-                root_name=root_name,
-                offset=offset,
-                num_qubits=target_size,
-                dest=dest,
+        elif op == "MEASURE":
+            _require_arity(tokens, 3, "MEASURE <R> <RES>", line_no, raw_line)
+            target_name, dest = tokens[1], tokens[2]
+            root_name, offset, target_size = self.resolve_target(
+                target_name, line_no, raw_line
             )
-        )
+            self.bind_symbol(dest, "classical", line_no, raw_line)
+            self.program.classical_vars[dest] = target_size
+            self.program.instructions.append(
+                MeasureOp(
+                    line_no=line_no,
+                    target_name=target_name,
+                    root_name=root_name,
+                    offset=offset,
+                    num_qubits=target_size,
+                    dest=dest,
+                )
+            )
 
     def _handle_unitary_macro(
         self, tokens: list[str], line_no: int, raw_line: str
@@ -338,7 +326,7 @@ class _AssemblerState:
                 children=(u1, u2),
             )
 
-        # Bind destination after resolving operands so patterns like 'U CONCAT U H' work.
+        # Bind after resolving operands so self-updates like 'U CONCAT U H' work.
         self.bind_symbol(dest, "unitary", line_no, raw_line)
         self.program.unitaries[dest] = expr
         self.program.instructions.append(
@@ -347,7 +335,6 @@ class _AssemblerState:
 
 
 def assemble(source: str) -> Program:
-    """Parse and validate Chapter 7 quantum assembly source text."""
     state = _AssemblerState()
     for line_no, raw_line in enumerate(source.splitlines(), start=1):
         state.process_line(raw_line, line_no)
@@ -355,6 +342,4 @@ def assemble(source: str) -> Program:
 
 
 def assemble_file(path: str | Path) -> Program:
-    """Read a quantum assembly file from disk and assemble it."""
-    text = Path(path).read_text(encoding="utf-8")
-    return assemble(text)
+    return assemble(Path(path).read_text(encoding="utf-8"))

@@ -1,4 +1,4 @@
-"""Program intermediate representation, errors, and warnings for Phase 1."""
+"""Intermediate representation and diagnostics for quantum assembly programs."""
 
 from __future__ import annotations
 
@@ -7,8 +7,6 @@ from typing import Any, ClassVar
 
 
 class AssemblerError(ValueError):
-    """Raised when quantum assembly source fails syntax or semantic checks."""
-
     def __init__(self, line_no: int, message: str, line_text: str = "") -> None:
         self.line_no = line_no
         self.message = message
@@ -18,8 +16,6 @@ class AssemblerError(ValueError):
 
 @dataclass(frozen=True)
 class AssemblerWarning:
-    """Non-fatal warning recorded during assembly."""
-
     line_no: int
     message: str
 
@@ -29,8 +25,6 @@ class AssemblerWarning:
 
 @dataclass(frozen=True)
 class RegisterInfo:
-    """Quantum register definition snapshot."""
-
     name: str
     size: int
     initial_bits: str
@@ -39,8 +33,6 @@ class RegisterInfo:
 
 @dataclass(frozen=True)
 class SubregisterInfo:
-    """Contiguous qubit slice resolved to its root quantum register."""
-
     name: str
     parent_name: str
     root_name: str
@@ -51,8 +43,6 @@ class SubregisterInfo:
 
 @dataclass(frozen=True)
 class UnitaryExpr:
-    """Immutable expression tree representing a primitive or composite unitary."""
-
     kind: str
     label: str
     num_qubits: int
@@ -62,8 +52,6 @@ class UnitaryExpr:
 
 @dataclass(frozen=True)
 class InitOp:
-    """Allocate or re-initialize a quantum register."""
-
     OP_NAME: ClassVar[str] = "INITIALIZE"
     line_no: int
     register: RegisterInfo
@@ -71,8 +59,6 @@ class InitOp:
 
 @dataclass(frozen=True)
 class SelectOp:
-    """Bind a subregister alias to a contiguous slice of qubits."""
-
     OP_NAME: ClassVar[str] = "SELECT"
     line_no: int
     subregister: SubregisterInfo
@@ -80,8 +66,6 @@ class SelectOp:
 
 @dataclass(frozen=True)
 class DefineUnitaryOp:
-    """Bind a unitary macro variable from primitive or composite gates."""
-
     OP_NAME: ClassVar[str] = "DEFINE_UNITARY"
     line_no: int
     name: str
@@ -90,8 +74,6 @@ class DefineUnitaryOp:
 
 @dataclass(frozen=True)
 class ApplyOp:
-    """Apply a resolved unitary snapshot to a register or subregister slice."""
-
     OP_NAME: ClassVar[str] = "APPLY"
     line_no: int
     unitary_name: str
@@ -104,8 +86,6 @@ class ApplyOp:
 
 @dataclass(frozen=True)
 class MeasureOp:
-    """Measure a register or subregister and store bits in a classical name."""
-
     OP_NAME: ClassVar[str] = "MEASURE"
     line_no: int
     target_name: str
@@ -120,8 +100,6 @@ Instruction = InitOp | SelectOp | DefineUnitaryOp | ApplyOp | MeasureOp
 
 @dataclass
 class Program:
-    """Validated assembly program ready for CLI inspection or Phase 2 execution."""
-
     instructions: list[Instruction] = field(default_factory=list)
     warnings: list[AssemblerWarning] = field(default_factory=list)
     registers: dict[str, RegisterInfo] = field(default_factory=dict)
@@ -130,7 +108,6 @@ class Program:
     classical_vars: dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize the assembled program and diagnostics to JSON-safe dicts."""
         return {
             "instructions": [{"op": op.OP_NAME, **asdict(op)} for op in self.instructions],
             "warnings": [asdict(w) for w in self.warnings],
@@ -141,19 +118,15 @@ class Program:
         }
 
     def format_summary(self) -> str:
-        """Format a compact human-readable overview of the assembled program."""
-        lines = [
-            (
-                f"Assembled {len(self.instructions)} instruction(s), "
-                f"{len(self.registers)} register(s), "
-                f"{len(self.subregisters)} subregister(s), "
-                f"{len(self.unitaries)} unitary variable(s), "
-                f"{len(self.warnings)} warning(s)."
-            )
-        ]
-        for op in self.instructions:
-            lines.append(f"  [{op.line_no}] {_format_op(op)}")
-        return "\n".join(lines)
+        header = (
+            f"Assembled {len(self.instructions)} instruction(s), "
+            f"{len(self.registers)} register(s), "
+            f"{len(self.subregisters)} subregister(s), "
+            f"{len(self.unitaries)} unitary variable(s), "
+            f"{len(self.warnings)} warning(s)."
+        )
+        body = (f"  [{op.line_no}] {_format_op(op)}" for op in self.instructions)
+        return "\n".join([header, *body])
 
 
 def _format_op(op: Instruction) -> str:
@@ -162,18 +135,12 @@ def _format_op(op: Instruction) -> str:
         return f"INITIALIZE {reg.name} size={reg.size} state=|{reg.initial_bits}>"
     if isinstance(op, SelectOp):
         sub = op.subregister
-        return (
-            f"SELECT {sub.name} -> {sub.root_name}"
-            f"[{sub.root_offset}:{sub.root_offset + sub.size}] ({sub.size}q)"
-        )
+        end = sub.root_offset + sub.size
+        return f"SELECT {sub.name} -> {sub.root_name}[{sub.root_offset}:{end}] ({sub.size}q)"
     if isinstance(op, DefineUnitaryOp):
         return f"{op.name} = {op.expr.label} [{op.expr.num_qubits}q]"
     if isinstance(op, ApplyOp):
-        return (
-            f"APPLY {op.unitary_name} ({op.expr.num_qubits}q) -> "
-            f"{op.target_name} ({op.root_name}[{op.offset}:{op.offset + op.num_qubits}])"
-        )
-    return (
-        f"MEASURE {op.target_name} "
-        f"({op.root_name}[{op.offset}:{op.offset + op.num_qubits}]) -> {op.dest}"
-    )
+        end = op.offset + op.num_qubits
+        return f"APPLY {op.unitary_name} ({op.expr.num_qubits}q) -> {op.target_name} ({op.root_name}[{op.offset}:{end}])"
+    end = op.offset + op.num_qubits
+    return f"MEASURE {op.target_name} ({op.root_name}[{op.offset}:{end}]) -> {op.dest}"

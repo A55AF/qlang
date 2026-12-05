@@ -1,164 +1,123 @@
-# Quantum Computer Assembler and Emulator (`qlang`)
+# Quantum computer assembler and emulator (`qlang`)
 
-> **Status:** Phase 1 (Quantum Assembler) and Phase 2 (state-vector Quantum Computer Emulator) are implemented. Expanded Phase 1 edge-case tests are still in progress.
+`qlang` is a quantum assembly parser, validator, and state-vector emulator in Python, modeled on the QRAM language in Chapter 7 (*Programming Languages*) of *Quantum Computing for Computer Scientists* by Yanofsky and Mannucci.
 
-A from-scratch **Quantum Computer Assembler and Emulator** in Python modeled on Chapter 7 (*Programming Languages* / QRAM model) of *Quantum Computing for Computer Scientists* (Yanofsky & Mannucci).
+Everything is implemented from scratch without Qiskit, Cirq, PennyLane, or any other quantum computing library. The assembler uses only the Python standard library at runtime, the emulator uses NumPy strictly for array and linear algebra operations (`kron`, matrix products, `einsum`), and the test suite uses `pytest` (48 tests).
 
-**Project Constraints:**
-- Built completely from scratch without Qiskit, Cirq, PennyLane, or any external quantum computing library.
-- **Phase 1 (Assembler):** Uses the Python standard library only at runtime (`pytest` for testing).
-- **Phase 2 (Emulator):** Uses `NumPy` only for general linear algebra (arrays, `kron`, matrix products). Every gate and operation is implemented in this repo.
-
----
-
-## What Is Implemented (Phase 1)
-
-- Line-oriented parser and semantic validator (`src/assembler.py`, `src/gates.py`, `src/program.py`).
-- Chapter 7 QRAM instructions: `INITIALIZE`, `SELECT` (including nested subregisters), `APPLY`, and `MEASURE`.
-- Unitary composition macros: `CONCAT`, `TENSOR`, `INVERSE`, and `CONTROL`.
-- Built-in gates: `H`, `X`, `Y`, `Z`, `S`, `T`, `I` / `I<2^k>`, `CNOT`, `SWAP`, `TOFFOLI`, and parameterized `R_(<theta>)`.
-- `#` comments (full-line and inline) and 1-based line diagnostics.
-- Strict validation (`AssemblerError`) for unknown instructions, wrong operand counts/types, reserved gate/keyword names, out-of-bounds `SELECT` slices, stale subregisters, and qubit-width mismatches.
-- Non-fatal redefinition warnings (`AssemblerWarning`) when overwriting an existing variable of the same kind while preserving snapshots on earlier instructions.
-- CLI validator (`python -m src`) with human-readable summaries and `--json` IR output.
-- Starter `pytest` smoke suite (`tests/test_assembler.py`).
-
----
-
-## TODOs and Next Phase
-
-### Phase 1 (Remaining)
-- [ ] Expand `tests/test_assembler.py` with full Chapter 7 edge cases (Exercise 7.2.1, Example 7.2.3, Exercise 7.2.4, angle parsing edge cases, invalid `I<n>` sizes, and CLI tests).
-
-### Phase 2 (Quantum Computer Emulator — Implemented)
-- [x] $N$-qubit registers stored as $2^N$-element complex state vectors (any $N \ge 1$, one vector per register).
-- [x] Unitary matrices for every built-in gate (`src/matrices.py`).
-- [x] Composite unitaries: `CONCAT` → $U_1 U_2$, `TENSOR` → $U_1 \otimes U_2$, `INVERSE` → $U_1^\dagger$, `CONTROL` → $|0\rangle\langle 0| \otimes I + |1\rangle\langle 1| \otimes U_1$.
-- [x] Applying gates to subregisters, equivalent to $I \otimes U \otimes I$ (see below).
-- [x] Outcome probabilities $|c_x|^2$, full and partial measurement with collapse and renormalization, seeded randomness, multi-shot counts.
-- [x] CLI display of the final state, probabilities, measurement results, and an optional per-instruction trace.
-- [x] Correctness tests (`tests/test_emulator.py`) and example programs with recorded outputs (`examples/`).
-
----
-
-## Project Structure
+## Project structure
 
 ```text
 qlang/
 ├── README.md
 ├── requirements.txt
 ├── src/
-│   ├── __init__.py          # Public Phase 1 API exports
+│   ├── __init__.py          # Public API exports
 │   ├── __main__.py          # CLI entry point (python -m src)
-│   ├── assembler.py         # Line tokenizer, symbol table, and semantic validator
-│   ├── gates.py             # Built-in gates, angle parser, and reserved-name checks
+│   ├── assembler.py         # Line tokenizer, symbol table, and validator
+│   ├── gates.py             # Built-in gates, angle parser, and reserved names
 │   ├── program.py           # Program IR, operations, errors, and warnings
-│   ├── matrices.py          # Phase 2: gate matrices and composite unitary builder
-│   └── emulator.py          # Phase 2: state-vector registers, gate application, measurement
-├── examples/                # Sample .ql programs; outputs/ holds their recorded runs
+│   ├── matrices.py          # Gate matrices and composite unitary builder
+│   └── emulator.py          # State-vector registers, gate application, measurement
+├── examples/                # Sample .ql programs; outputs/ holds recorded runs
 └── tests/
     ├── __init__.py
-    ├── test_assembler.py    # Starter pytest tests for the assembler
-    └── test_emulator.py     # Emulator correctness tests (gates, circuits, measurement, CLI)
+    ├── test_assembler.py    # Assembler validation and redefinition tests
+    └── test_emulator.py     # Gate, circuit, measurement, and CLI tests
 ```
 
----
+## Setup and usage
 
-## Setup, Running, and Testing
+Create a virtual environment and install dependencies:
 
-### 1. Environment Setup
 ```bash
 python -m venv .venv
 .venv/bin/pip install -r requirements.txt     # Windows: .venv\Scripts\pip ...
 ```
 
-### 2. Run Automated Tests
+Run the test suite:
+
 ```bash
 .venv/bin/pytest -v
 ```
 
-### 3. Run the Assembler CLI
-Assemble and validate a quantum assembly file (or `-` to read from `stdin`):
+### Validating assembly files
+
+Pass a `.ql` file path, or `-` to read from `stdin`:
+
 ```bash
 .venv/bin/python -m src path/to/program.ql
 .venv/bin/python -m src path/to/program.ql --json
-```
-
-Quick check from `stdin`:
-```bash
 printf "INITIALIZE R 2\nU TENSOR H H\nAPPLY U R\nMEASURE R RES\n" | .venv/bin/python -m src -
 ```
 
-### 4. Run Programs on the Emulator
+Without `--run`, `--shots`, or `--trace`, the CLI only validates the program and prints a summary.
+
+### Running on the emulator
+
 ```bash
-.venv/bin/python -m src examples/bell.ql --run                          # run once
-.venv/bin/python -m src examples/bell.ql --run --seed 7                 # reproducible measurement
-.venv/bin/python -m src examples/bell.ql --shots 1000                   # outcome counts over 1000 runs
-.venv/bin/python -m src examples/bell.ql --trace                        # state after every instruction
+.venv/bin/python -m src examples/bell.ql --run                # run once
+.venv/bin/python -m src examples/bell.ql --run --seed 7       # reproducible measurement
+.venv/bin/python -m src examples/bell.ql --shots 1000         # outcome counts over 1000 runs
+.venv/bin/python -m src examples/bell.ql --trace              # state after every instruction
 ```
 
 | Flag | Meaning |
 | :--- | :--- |
 | `--run` | Execute the program and print the final state, probabilities, and measurement results. |
 | `--seed N` | Seed the random number generator used for measurement. |
-| `--shots N` | Also run the program `N` times and print how often each result occurred. |
-| `--trace` | Print the state of every register after each instruction. |
+| `--shots N` | Run the program `N` times and print how often each result occurred (implies `--run`). |
+| `--trace` | Print the state of every register after each instruction (implies `--run`). |
 | `--precision N` | Decimal places shown (default 4). |
 
-Without `--run`, `--shots`, or `--trace` the CLI only validates (Phase 1 behavior).
+### Python API
 
-### 5. Python API
 ```python
-from src import assemble, run_program, Emulator
+from src import Emulator, assemble, run_program
 
 program = assemble("INITIALIZE R 2\nU TENSOR H I\nAPPLY U R\nAPPLY CNOT R\nMEASURE R RES\n")
 result = run_program(program, seed=1)
-print(result.format_report())            # final state, probabilities, results
-print(result.registers["R"].state)       # raw NumPy state vector
+print(result.format_report())                      # final state, probabilities, results
+print(result.registers["R"].state)                 # raw NumPy state vector
 print(Emulator(seed=1).run_shots(program, 1000))   # {'RES': Counter({'00': ..., '11': ...})}
 ```
 
----
+## Assembly language syntax
 
-## Assembly Language Syntax
-
-### Core Instructions & Gate Macros
+### Instructions and unitary macros
 
 | Form | Syntax | Description |
 | :--- | :--- | :--- |
-| Register Init | `INITIALIZE <R> <SIZE\|[BITS]>` | Allocate `R` with `<SIZE>` qubits in `\|0...0>`, or bitstring e.g. `[01110001]`. |
+| Register init | `INITIALIZE <R> <SIZE\|[BITS]>` | Allocate `R` with `<SIZE>` qubits in `\|0...0>`, or from a bitstring like `[01110001]`. |
 | Subregister | `SELECT <S> <R> <OFFSET> <NUMQUBITS>` | Bind `S` to `NUMQUBITS` contiguous qubits starting at 0-based `OFFSET` in `R` (supports nested `SELECT`). |
-| Apply Gate | `APPLY <U> <R>` | Apply unitary `U` to register or subregister `R` (`U` and `R` qubit counts must match). |
-| Measure | `MEASURE <R> <RES>` | Measure register or subregister `R` and store classical bits under `RES`. |
+| Apply gate | `APPLY <U> <R>` | Apply unitary `U` to register or subregister `R` (`U` and `R` qubit counts must match). |
+| Measure | `MEASURE <R> <RES>` | Measure register or subregister `R` and store the classical bitstring in `RES`. |
 | Composition | `<U> CONCAT <U1> <U2>` | Sequential product $U_1 \cdot U_2$ (`U1` and `U2` must have the same qubit count). |
-| Tensor Product | `<U> TENSOR <U1> <U2>` | Parallel Kronecker product $U_1 \otimes U_2$ (`qubits(U) = qubits(U1) + qubits(U2)`). |
-| Inverse | `<U> INVERSE <U1>` | Adjoint $U_1^\dagger$ (same qubit count as `U1`). |
-| Controlled-$U$ | `<U> CONTROL <U1>` | Controlled gate $C(U_1)$ (`1 + qubits(U1)` qubits: qubit 0 is control). |
+| Tensor product | `<U> TENSOR <U1> <U2>` | Kronecker product $U_1 \otimes U_2$ (`qubits(U) = qubits(U1) + qubits(U2)`). |
+| Inverse | `<U> INVERSE <U1>` | Conjugate transpose $U_1^\dagger$ (same qubit count as `U1`). |
+| Controlled-$U$ | `<U> CONTROL <U1>` | Controlled gate $|0\rangle\langle 0| \otimes I + |1\rangle\langle 1| \otimes U_1$ (`1 + qubits(U1)` qubits, control on qubit 0). |
 
-### Qubit Ordering
-Qubit 0 is the **leftmost** (most significant) bit. A register in state $|q_0 q_1 \dots q_{n-1}\rangle$ is stored at index `int("q0q1...", 2)` of its state vector, so `INITIALIZE R [01]` means $q_0 = 0$, $q_1 = 1$. `U1 TENSOR U2` puts `U1` on the first (leftmost) qubits.
+### Qubit ordering and built-in gates
 
-### Built-in Gates
-- **Single-qubit (`1q`):** `H`, `X`, `Y`, `Z`, `S`, `T`, `I` (alias for `I2`)
-- **Multi-qubit:** `CNOT` (`2q`), `SWAP` (`2q`), `TOFFOLI` (`3q`)
-- **Identity family:** `I<n>` where $n = 2^k \ge 2$ (`I2` = `1q`, `I4` = `2q`, `I8` = `3q`, ...)
-- **Gate conventions:** `CNOT` = control q0, target q1. `TOFFOLI` = controls q0, q1, target q2. `CONTROL U` = control q0, `U` on the remaining qubits.
-- **Phase shift (`1q`):** $R_\theta = \begin{pmatrix}1 & 0\\ 0 & e^{i\theta}\end{pmatrix}$, written `R_(<theta>)` accepting numbers (`0`, `1.57`, `-0.5`) or `pi` expressions (`pi`, `-pi/2`, `pi/4`, `2*pi/3`)
+Qubit 0 is the leftmost (most significant) bit. A register in state $|q_0 q_1 \dots q_{n-1}\rangle$ sits at index `int("q0q1...", 2)` of its state vector, so `INITIALIZE R [01]` sets $q_0 = 0$ and $q_1 = 1$, and `U1 TENSOR U2` applies `U1` to the leading qubits.
 
-### Lexical, Naming, and Validation Rules
-- **Comments & lines:** `#` starts a comment anywhere on a line; blank lines are ignored while preserving 1-based line numbers.
-- **Case rules:** Instruction keywords and gate names are case-insensitive; user identifiers (`[A-Za-z_][A-Za-z0-9_]*`) preserve case.
-- **Reserved names (Error):** Keywords and built-in gate names (`H`, `CNOT`, `I2`, `R_...`, etc.) cannot be used as register, subregister, unitary, or classical names. Plain register names such as `R`, `R1`, and `S1` are valid.
-- **Redefinition behavior:**
-  - **Same kind** (e.g., overwriting `U`, re-initializing `R`, re-selecting `S1`, or reusing `RES`): allowed, emits an `AssemblerWarning` citing both line numbers, and keeps snapshots on earlier instructions. Re-initializing `R` invalidates older subregisters tied to `R`.
-  - **Cross kind** (e.g., naming a unitary `R` when register `R` exists): raises `AssemblerError`.
-- **Errors (`AssemblerError`):** Unknown instructions (e.g., `INITIALIZER`), wrong operand count/type, invalid register size or bitstring, out-of-bounds `SELECT`, undefined identifier, invalid `I<n>` or `R_(...)`, and dimension mismatches in `APPLY` or `CONCAT`.
+Built-in gates:
+- Single-qubit (`1q`): `H`, `X`, `Y`, `Z`, `S`, `T`, `I` (alias for `I2`).
+- Multi-qubit: `CNOT` (`2q`, control $q_0$, target $q_1$), `SWAP` (`2q`), `TOFFOLI` (`3q`, controls $q_0, q_1$, target $q_2$).
+- Identity family: `I<n>` where $n = 2^k \ge 2$ (`I2` = `1q`, `I4` = `2q`, `I8` = `3q`, and so on).
+- Phase shift (`1q`): $R_\theta = \begin{pmatrix}1 & 0\\ 0 & e^{i\theta}\end{pmatrix}$, written `R_(<theta>)` with numbers (`0`, `1.57`, `-0.5`) or `pi` expressions (`pi`, `-pi/2`, `pi/4`, `2*pi/3`).
 
----
+### Naming and validation rules
 
-## Sample Inputs and CLI Outputs
+`#` starts a comment anywhere on a line. Blank lines are ignored while keeping 1-based line numbers in errors and warnings. Instruction keywords and gate names are case-insensitive; user identifiers (`[A-Za-z_][A-Za-z0-9_]*`) keep their case.
 
-### Valid Program (Equal Superposition)
+Keywords and built-in gate names (`H`, `CNOT`, `I2`, `R_...`, and similar) are reserved and cannot name registers, subregisters, unitaries, or classical results. Names like `R`, `R1`, and `S1` are valid.
+
+Redefining a name of the same kind (such as overwriting `U`, re-initializing `R`, re-selecting `S1`, or reusing `RES`) emits an `AssemblerWarning` citing both lines while keeping snapshots on earlier instructions. Re-initializing a register invalidates any subregisters previously sliced from it. Reusing a name across different kinds raises `AssemblerError`, as do unknown instructions, bad operand counts or types, invalid bitstrings, out-of-bounds `SELECT` slices, undefined names, malformed `I<n>` or `R_(...)` gates, and qubit-width mismatches in `APPLY` or `CONCAT`.
+
+## Sample CLI output
+
+### Valid program
+
 Input:
 ```text
 INITIALIZE R 2
@@ -175,7 +134,8 @@ Assembled 4 instruction(s), 1 register(s), 0 subregister(s), 1 unitary variable(
   [4] MEASURE R (R[0:2]) -> RES
 ```
 
-### Variable Redefinition (Warning)
+### Variable redefinition warning
+
 Input:
 ```text
 INITIALIZE R 2
@@ -184,7 +144,7 @@ APPLY U R
 U TENSOR I2 I2
 MEASURE R RES
 ```
-Output (`warnings` on `stderr`, summary on `stdout`, `exit 0`):
+Output (`stderr` then `stdout`, `exit 0`):
 ```text
 Line 4: warning: Redefining unitary 'U' (previously defined on line 2)
 Assembled 5 instruction(s), 1 register(s), 0 subregister(s), 1 unitary variable(s), 1 warning(s).
@@ -195,7 +155,8 @@ Assembled 5 instruction(s), 1 register(s), 0 subregister(s), 1 unitary variable(
   [5] MEASURE R (R[0:2]) -> RES
 ```
 
-### Invalid Program (Error)
+### Validation error
+
 Input:
 ```text
 INITIALIZE R 2
@@ -206,21 +167,19 @@ Output (`stderr`, `exit 1`):
 Error: Line 2: Dimension mismatch in APPLY: 'H' operates on 1 qubit(s), but 'R' has 2
 ```
 
----
+## How the emulator works
 
-## How the Emulator Works (Phase 2)
+Each $n$-qubit register ($n \ge 1$) holds its own $2^n$-element complex state vector.
 
-1. **`INITIALIZE R [bits]`** creates a state vector of $2^n$ zeros with a single `1` at index `int(bits, 2)`.
-2. **Unitary definitions** (`CONCAT`, `TENSOR`, `INVERSE`, `CONTROL`) are turned into matrices by `build_matrix` (`src/matrices.py`), recursively and cached.
-3. **`APPLY U S`** where `S` covers qubits `[k, k+m)` of an `n`-qubit register computes
-   $|\psi'\rangle = (I_{2^k} \otimes U \otimes I_{2^{n-k-m}})\,|\psi\rangle$.
-   Instead of building the full $2^n \times 2^n$ matrix, the state is reshaped to shape $(2^k, 2^m, 2^{n-k-m})$ and $U$ is multiplied into the middle axis. This gives exactly the same result (checked in `test_reshape_apply_matches_identity_padding` against `expand_operator`) while using far less memory, so registers of 20+ qubits stay practical.
-4. **`MEASURE S RES`** computes $P(x) = \sum |c_k|^2$ over all basis states `k` whose selected bits equal `x`, picks `x` at random with those probabilities, sets every inconsistent amplitude to 0, renormalizes by $\sqrt{P(x)}$, and stores the bitstring `x` in `RES`.
-5. After every `APPLY` the emulator checks that the state is still normalized.
+1. `INITIALIZE R [bits]` allocates $2^n$ zeros with `1.0` at index `int(bits, 2)`.
+2. `build_matrix` (`src/matrices.py`) builds and caches the $2^m \times 2^m$ unitary matrix for primitive and composite expressions (`CONCAT`, `TENSOR`, `INVERSE`, `CONTROL`).
+3. `APPLY U S` on slice `[k, k+m)` of an $n$-qubit register computes $(I_{2^k} \otimes U \otimes I_{2^{n-k-m}})|\psi\rangle$ by reshaping the state to $(2^k, 2^m, 2^{n-k-m})$ and contracting $U$ against the middle axis. This matches `expand_operator` (checked in `test_reshape_apply_matches_identity_padding`) without allocating a $2^n \times 2^n$ matrix, so 20-qubit registers run in under a second (tested across 1 to 5 qubits in the unit suite).
+4. `MEASURE S RES` sums $|c_k|^2$ over basis states matching each slice outcome $x$, samples $x$ according to $P(x)$, zeroes inconsistent amplitudes, divides the surviving slice by $\sqrt{P(x)}$, and records `x` in `RES`.
+5. Every `APPLY` verifies that the state vector remains normalized.
 
-## Example Programs
+## Example programs
 
-Each file in `examples/` has a recorded run in `examples/outputs/` (produced with `--run --trace --seed 7 --shots 1000`).
+Each program in `examples/` has a recorded run in `examples/outputs/` generated with `--run --trace --seed 7 --shots 1000`.
 
 | Program | What it shows | Expected result |
 | :--- | :--- | :--- |
@@ -244,52 +203,9 @@ Measurement counts over 1000 shots:
   RES = 11: 498 (0.4980)
 ```
 
----
+## Limitations and open items
 
-## Requirements Checklist
-
-How each item in the project document is covered.
-
-**Phase 1: Quantum Assembler**
-
-| Requirement | Where |
-| :--- | :--- |
-| Instruction set based on Chapter 7 | `INITIALIZE`, `SELECT`, `APPLY`, `MEASURE`, `CONCAT`, `TENSOR`, `INVERSE`, `CONTROL` (`src/assembler.py`, `src/gates.py`) |
-| Initialize quantum registers | `INITIALIZE R <size>` or `INITIALIZE R [bits]` |
-| Gates on single or multiple qubits | `APPLY U R`, with 1-, 2- and 3-qubit built-ins and `TENSOR` for wider gates |
-| Controlled operations | `CONTROL`, `CNOT`, `TOFFOLI` |
-| Select qubits from a register | `SELECT S R <offset> <count>` (nestable) |
-| Measure qubits and store results | `MEASURE R RES` |
-| Parse and validate instructions | `assemble()` raises `AssemblerError` with the line number |
-| Detect invalid instructions, operands and qubit indices | Unknown instructions, wrong operand counts, undefined names, dimension mismatches, out-of-range `SELECT` (`tests/test_assembler.py`, `examples/invalid_qubit_index.ql`) |
-
-**Phase 2: Quantum Computer Emulator**
-
-| Requirement | Where |
-| :--- | :--- |
-| State-vector representation | `QuantumRegister.state` (`src/emulator.py`) |
-| Configurable number of qubits | Any register size; tested with 1–5 qubits, runs 20 qubits in under a second |
-| Gates implemented with matrix operations | `build_matrix` (`src/matrices.py`); `QuantumRegister.apply` |
-| Single- and multi-qubit gates on the right qubits | Subregister offset handling, `test_reshape_apply_matches_identity_padding` |
-| Controlled operations | `controlled()` in `src/matrices.py`; CNOT/Toffoli truth-table tests |
-| Measurement probabilities from amplitudes | `QuantumRegister.probabilities` ($|c_x|^2$) |
-| Simulated measurement | `QuantumRegister.measure` (random choice by probability, then collapse) |
-| Display final state and results | `--run` / `--trace` / `--shots` CLI output |
-
-**Constraints and deliverables**
-
-| Item | Where |
-| :--- | :--- |
-| No Qiskit/Cirq or other quantum framework | Only `numpy` (allowed) and `pytest` in `requirements.txt` |
-| All gates and operations implemented by us | `src/matrices.py`, `src/emulator.py` |
-| Assembler and emulator work together | `python -m src program.ql --run` assembles, then executes |
-| Correctness shown with circuits and test cases | `tests/` (48 tests) and `examples/` |
-| Source code, language documentation, examples with results | `src/`, this README, `examples/` + `examples/outputs/` |
-
-## Assumptions and Known Limitations
-
-- **Conventions follow this README, not a re-check of the book.** `CONCAT A B` is the matrix product $A \cdot B$ (so `B` acts first), qubit 0 is the leftmost bit, and `CONTROL` uses qubit 0 as the control. If Chapter 7 defines any of these differently, `src/matrices.py` is the single place to change.
-- **`SELECT` picks a contiguous range of qubits.** Gates between non-adjacent qubits (e.g. CNOT from qubit 0 to qubit 2) need `SWAP`s to bring them together first.
-- **Gate application uses a reshape instead of the full $I \otimes U \otimes I$ matrix.** The result is identical (proved by a test against `expand_operator`), but the large matrix is never built, so memory stays small.
-- **Phase 1 validation has only starter tests** (`tests/test_assembler.py`); expanded edge-case tests are still on the TODO list.
-- **Measurement is random.** Use `--seed` for repeatable output. With `--shots`, each classical variable's outcomes are counted separately, so correlations between variables (e.g. `FIRST == SECOND`) are not visible in the counts; `test_partial_measurement_collapses_rest_of_register` checks them instead.
+- `CONCAT A B` multiplies matrices as $A \cdot B$ (so `B` acts on the state first), qubit 0 is the most significant bit, and `CONTROL` places the control on qubit 0. If you want the opposite convention, `src/matrices.py` is the single place to change.
+- `SELECT` slices a contiguous range of qubits. Gates between non-adjacent qubits (such as a `CNOT` between qubits 0 and 2) require `SWAP` gates first.
+- `--shots` counts outcomes per classical variable independently, so joint correlations across two separate `MEASURE` variables (such as `FIRST == SECOND` in `partial_measure.ql`) do not show up in the shot summary; `test_partial_measurement_collapses_rest_of_register` checks them on individual runs.
+- `tests/test_assembler.py` covers core validation and redefinition snapshots; additional Chapter 7 edge-case tests (Exercise 7.2.1, Example 7.2.3, Exercise 7.2.4, angle parsing edge cases, invalid `I<n>` sizes, and assembler CLI flags) are still open.

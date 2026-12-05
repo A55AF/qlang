@@ -1,4 +1,4 @@
-"""Starter smoke tests for the Phase 1 quantum assembler."""
+"""Tests for the quantum assembler."""
 
 import pytest
 

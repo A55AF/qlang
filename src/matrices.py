@@ -1,14 +1,8 @@
 """Unitary matrices for built-in gates and composite unitary expressions.
 
-Qubit ordering convention (used everywhere in the emulator):
-    Qubit 0 is the *leftmost* (most significant) bit of a basis state, so the
-    basis state |q0 q1 ... q(n-1)> has index int("q0q1...q(n-1)", 2). This
-    matches the bitstring syntax of INITIALIZE (e.g. [01] means q0=0, q1=1)
-    and the book's convention that U1 TENSOR U2 = U1 (x) U2 acts with U1 on
-    the first qubits and U2 on the following ones.
+Qubit 0 is the most significant bit of a basis-state index: |q0 q1 ... q(n-1)>
+sits at index int("q0q1...", 2), and U1 TENSOR U2 applies U1 to the leading qubits.
 """
-
-from __future__ import annotations
 
 from functools import lru_cache
 
@@ -18,7 +12,6 @@ from src.program import UnitaryExpr
 
 _SQRT1_2 = 1.0 / np.sqrt(2.0)
 
-# Fixed single- and multi-qubit gates, written out explicitly.
 _FIXED: dict[str, np.ndarray] = {
     "H": np.array([[1, 1], [1, -1]], dtype=complex) * _SQRT1_2,
     "X": np.array([[0, 1], [1, 0]], dtype=complex),
@@ -26,7 +19,7 @@ _FIXED: dict[str, np.ndarray] = {
     "Z": np.array([[1, 0], [0, -1]], dtype=complex),
     "S": np.array([[1, 0], [0, 1j]], dtype=complex),
     "T": np.array([[1, 0], [0, np.exp(1j * np.pi / 4)]], dtype=complex),
-    # Control = qubit 0, target = qubit 1: |00>->|00>, |01>->|01>, |10>->|11>, |11>->|10>
+    # q0 controls q1
     "CNOT": np.array(
         [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]], dtype=complex
     ),
@@ -35,7 +28,7 @@ _FIXED: dict[str, np.ndarray] = {
     ),
 }
 
-# Toffoli: controls = qubits 0 and 1, target = qubit 2 (swap |110> and |111>).
+# q0 and q1 control q2 (swaps |110> and |111>)
 _TOFFOLI = np.eye(8, dtype=complex)
 _TOFFOLI[[6, 7]] = _TOFFOLI[[7, 6]]
 _FIXED["TOFFOLI"] = _TOFFOLI
@@ -45,12 +38,11 @@ for _matrix in _FIXED.values():
 
 
 def phase_shift(theta: float) -> np.ndarray:
-    """Phase shift gate R_theta = [[1, 0], [0, e^(i*theta)]]."""
     return np.array([[1, 0], [0, np.exp(1j * theta)]], dtype=complex)
 
 
 def controlled(u: np.ndarray) -> np.ndarray:
-    """Controlled-U with qubit 0 as control: |0><0| (x) I + |1><1| (x) U."""
+    """Controlled-U with qubit 0 as the control."""
     dim = u.shape[0]
     out = np.zeros((2 * dim, 2 * dim), dtype=complex)
     out[:dim, :dim] = np.eye(dim)
@@ -71,13 +63,7 @@ def _primitive_matrix(expr: UnitaryExpr) -> np.ndarray:
 
 @lru_cache(maxsize=None)
 def build_matrix(expr: UnitaryExpr) -> np.ndarray:
-    """Recursively build the 2^n x 2^n unitary matrix for a UnitaryExpr tree.
-
-    - CONCAT U1 U2  -> U1 @ U2   (matrix product; U2 acts on the state first)
-    - TENSOR U1 U2  -> U1 (x) U2 (Kronecker product)
-    - INVERSE U1    -> U1^dagger (conjugate transpose)
-    - CONTROL U1    -> controlled-U1, qubit 0 is the control
-    """
+    """Build the unitary matrix for expr (CONCAT U1 U2 = U1 @ U2, so U2 acts first)."""
     if expr.kind == "PRIMITIVE":
         matrix = _primitive_matrix(expr)
     elif expr.kind == "CONCAT":
@@ -102,13 +88,8 @@ def build_matrix(expr: UnitaryExpr) -> np.ndarray:
 
 
 def expand_operator(u: np.ndarray, offset: int, total_qubits: int) -> np.ndarray:
-    """Return the full-register operator I_(2^offset) (x) U (x) I_(2^rest).
-
-    This is the textbook way to apply U to a contiguous slice of a register.
-    The emulator uses an equivalent reshape-based method that avoids building
-    this 2^n x 2^n matrix; this helper exists for teaching and for tests.
-    """
-    m = int(np.log2(u.shape[0]))
+    """Expand U on [offset, offset + m) into I_(2^offset) (x) U (x) I_(2^rest)."""
+    m = int(u.shape[0]).bit_length() - 1
     rest = total_qubits - offset - m
     if offset < 0 or rest < 0:
         raise ValueError("Operator slice does not fit inside the register")
@@ -116,5 +97,4 @@ def expand_operator(u: np.ndarray, offset: int, total_qubits: int) -> np.ndarray
 
 
 def is_unitary(u: np.ndarray, atol: float = 1e-10) -> bool:
-    """Check U^dagger U = I."""
-    return np.allclose(u.conj().T @ u, np.eye(u.shape[0]), atol=atol)
+    return bool(np.allclose(u.conj().T @ u, np.eye(u.shape[0]), atol=atol))

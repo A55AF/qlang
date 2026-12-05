@@ -1,4 +1,4 @@
-"""Public API for the Quantum Computer Assembler (Phase 1) and Emulator (Phase 2)."""
+"""Public API for qlang."""
 
 from src.assembler import assemble, assemble_file
 from src.emulator import Emulator, EmulatorError, QuantumRegister, RunResult, run_program

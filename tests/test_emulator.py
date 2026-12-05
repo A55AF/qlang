@@ -1,20 +1,20 @@
-"""Correctness tests for the Phase 2 state-vector emulator."""
+"""Tests for gate matrices, circuits, measurement, and CLI execution."""
 
-from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from src import assemble, build_matrix, expand_operator, run_program
+from src import RunResult, assemble, build_matrix, expand_operator, run_program
 from src.__main__ import main
 from src.emulator import Emulator, QuantumRegister
+from src.gates import parse_primitive_gate
 from src.matrices import is_unitary
-from src.program import UnitaryExpr
 
 S2 = 1 / np.sqrt(2)
 
 
-def run(source: str, seed: int = 0):
+def run(source: str, seed: int = 0) -> RunResult:
     return run_program(assemble(source), seed=seed)
 
 
@@ -22,29 +22,27 @@ def state_of(source: str, reg: str = "R") -> np.ndarray:
     return run(source).registers[reg].state
 
 
-# ---------------------------------------------------------------- gate matrices
+def gate_matrix(token: str) -> np.ndarray:
+    expr = parse_primitive_gate(token)
+    assert expr is not None
+    return build_matrix(expr)
 
 
 @pytest.mark.parametrize(
     "gate", ["H", "X", "Y", "Z", "S", "T", "I", "I4", "I8", "CNOT", "SWAP", "TOFFOLI", "R_(pi/3)"]
 )
 def test_every_builtin_gate_is_unitary(gate: str) -> None:
-    program = assemble(f"U INVERSE {gate}")
-    u = build_matrix(program.unitaries["U"].children[0])
-    assert is_unitary(u)
+    assert is_unitary(gate_matrix(gate))
 
 
 def test_gate_identities() -> None:
-    def m(token: str) -> np.ndarray:
-        return build_matrix(assemble(f"U INVERSE {token}").unitaries["U"].children[0])
-
-    assert np.allclose(m("H") @ m("H"), np.eye(2))
-    assert np.allclose(m("S"), m("T") @ m("T"))
-    assert np.allclose(m("Z"), m("S") @ m("S"))
-    assert np.allclose(m("R_(pi)"), m("Z"))
-    assert np.allclose(m("R_(pi/2)"), m("S"))
-    assert np.allclose(m("R_(pi/4)"), m("T"))
-    assert np.allclose(m("X") @ m("Y"), 1j * m("Z"))
+    assert np.allclose(gate_matrix("H") @ gate_matrix("H"), np.eye(2))
+    assert np.allclose(gate_matrix("S"), gate_matrix("T") @ gate_matrix("T"))
+    assert np.allclose(gate_matrix("Z"), gate_matrix("S") @ gate_matrix("S"))
+    assert np.allclose(gate_matrix("R_(pi)"), gate_matrix("Z"))
+    assert np.allclose(gate_matrix("R_(pi/2)"), gate_matrix("S"))
+    assert np.allclose(gate_matrix("R_(pi/4)"), gate_matrix("T"))
+    assert np.allclose(gate_matrix("X") @ gate_matrix("Y"), 1j * gate_matrix("Z"))
 
 
 def test_composite_operations_match_linear_algebra() -> None:
@@ -58,28 +56,21 @@ def test_composite_operations_match_linear_algebra() -> None:
     )
     H = np.array([[1, 1], [1, -1]]) * S2
     X = np.array([[0, 1], [1, 0]])
-    S = np.diag([1, 1j])
     assert np.allclose(build_matrix(program.unitaries["A"]), X @ H)
     assert np.allclose(build_matrix(program.unitaries["B"]), np.kron(H, X))
     assert np.allclose(build_matrix(program.unitaries["C"]), np.diag([1, -1j]))
-    # CONTROL X is exactly CNOT.
-    cnot = build_matrix(UnitaryExpr(kind="PRIMITIVE", label="CNOT", num_qubits=2))
-    assert np.allclose(build_matrix(program.unitaries["D"]), cnot)
+    assert np.allclose(build_matrix(program.unitaries["D"]), gate_matrix("CNOT"))
 
 
 def test_reshape_apply_matches_identity_padding() -> None:
-    """Applying U to a slice equals multiplying by I (x) U (x) I."""
     rng = np.random.default_rng(1)
     psi = rng.normal(size=16) + 1j * rng.normal(size=16)
     psi /= np.linalg.norm(psi)
-    u = build_matrix(assemble("U CONTROL H").unitaries["U"])  # 2-qubit gate
+    u = build_matrix(assemble("U CONTROL H").unitaries["U"])
     for offset in range(3):
         reg = QuantumRegister(name="R", size=4, state=psi.copy())
         reg.apply(u, offset)
         assert np.allclose(reg.state, expand_operator(u, offset, 4) @ psi)
-
-
-# ---------------------------------------------------------------- circuits
 
 
 def test_initialize_bitstring_sets_basis_state() -> None:
@@ -91,7 +82,7 @@ def test_initialize_bitstring_sets_basis_state() -> None:
 
 def test_x_flips_qubit_and_qubit_zero_is_leftmost() -> None:
     state = state_of("INITIALIZE R 2\nSELECT Q0 R 0 1\nAPPLY X Q0")
-    assert np.allclose(state, [0, 0, 1, 0])  # |10>
+    assert np.allclose(state, [0, 0, 1, 0])
 
 
 @pytest.mark.parametrize(
@@ -158,18 +149,13 @@ def test_inverse_undoes_a_circuit() -> None:
 
 
 def test_controlled_gate_on_subregister() -> None:
-    # R = |110>; apply CONTROL X on qubits 1..2 -> control q1=1 flips q2 -> |111>
     state = state_of("INITIALIZE R [110]\nSELECT SUB R 1 2\nCX CONTROL X\nAPPLY CX SUB")
     assert np.isclose(abs(state[0b111]), 1)
 
 
 def test_phase_kickback_interference() -> None:
-    # H Z H = X, so |0> -> |1> deterministically.
     state = state_of("INITIALIZE R 1\nU CONCAT H Z\nV CONCAT U H\nAPPLY V R")
     assert np.isclose(abs(state[1]), 1)
-
-
-# ---------------------------------------------------------------- measurement
 
 
 def test_measurement_of_basis_state_is_deterministic() -> None:
@@ -199,7 +185,7 @@ def test_partial_measurement_collapses_rest_of_register() -> None:
         result = run_program(program, seed=seed)
         bit = result.classical["FIRST"]
         expected = np.zeros(4)
-        expected[int(bit * 2, 2)] = 1  # |00> or |11>
+        expected[int(bit * 2, 2)] = 1
         assert np.allclose(np.abs(result.registers["R"].state), expected)
 
 
@@ -212,8 +198,7 @@ def test_measurement_then_remeasure_gives_same_result() -> None:
 
 def test_partial_measurement_probabilities() -> None:
     reg = QuantumRegister.from_bits("R", "000")
-    reg.apply(build_matrix(assemble("U INVERSE H").unitaries["U"].children[0]), 1)
-    # Only qubit 1 is in superposition.
+    reg.apply(gate_matrix("H"), 1)
     assert np.allclose(reg.probabilities(0, 1), [1, 0])
     assert np.allclose(reg.probabilities(1, 1), [0.5, 0.5])
     assert np.allclose(reg.probabilities(2, 1), [1, 0])
@@ -221,8 +206,8 @@ def test_partial_measurement_probabilities() -> None:
 
 def test_seed_makes_runs_reproducible() -> None:
     program = assemble("INITIALIZE R 4\nU1 TENSOR H H\nU TENSOR U1 U1\nAPPLY U R\nMEASURE R RES")
-    a = [run_program(program, seed=7).classical["RES"] for _ in range(3)]
-    assert len(set(a)) == 1
+    outcomes = {run_program(program, seed=7).classical["RES"] for _ in range(3)}
+    assert len(outcomes) == 1
 
 
 def test_multiple_registers_are_independent() -> None:
@@ -235,10 +220,9 @@ def test_reinitialize_resets_state() -> None:
     assert np.allclose(state, [0, 1])
 
 
-# ---------------------------------------------------------------- CLI
-
-
-def test_cli_run_prints_state_and_results(tmp_path, capsys) -> None:
+def test_cli_run_prints_state_and_results(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = tmp_path / "bell.ql"
     path.write_text("INITIALIZE R 2\nU TENSOR H I\nAPPLY U R\nAPPLY CNOT R\nMEASURE R RES\n")
     assert main([str(path), "--run", "--seed", "1", "--shots", "100", "--trace"]) == 0
@@ -249,7 +233,9 @@ def test_cli_run_prints_state_and_results(tmp_path, capsys) -> None:
     assert "Measurement counts over 100 shots:" in out
 
 
-def test_cli_without_run_still_validates(tmp_path, capsys) -> None:
+def test_cli_without_run_still_validates(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = tmp_path / "p.ql"
     path.write_text("INITIALIZE R 1\nAPPLY H R\n")
     assert main([str(path)]) == 0
