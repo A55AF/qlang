@@ -1,199 +1,158 @@
-"""State-vector emulator for assembled quantum programs."""
-
-from __future__ import annotations
-
 from collections import Counter
-from dataclasses import dataclass, field
 
 import numpy as np
 
 from src.matrices import build_matrix
-from src.program import (
-    ApplyOp,
-    DefineUnitaryOp,
-    InitOp,
-    Instruction,
-    MeasureOp,
-    Program,
-    SelectOp,
-)
-
-_NORM_TOLERANCE = 1e-9
+from src.program import ApplyOp, InitOp, MeasureOp
 
 
-class EmulatorError(RuntimeError):
+class EmulatorError(Exception):
     pass
 
 
-@dataclass
+def fmt_complex(z, p):
+    re = z.real if abs(z.real) >= 10 ** -p else 0.0
+    im = z.imag if abs(z.imag) >= 10 ** -p else 0.0
+    if im == 0:
+        return f"{re:.{p}f}"
+    if re == 0:
+        return f"{im:.{p}f}i"
+    sign = "+" if im >= 0 else "-"
+    return f"{re:.{p}f}{sign}{abs(im):.{p}f}i"
+
+
 class QuantumRegister:
-    name: str
-    size: int
-    state: np.ndarray
+    def __init__(self, name, size, state):
+        self.name = name
+        self.size = size
+        self.state = state
 
     @classmethod
-    def from_bits(cls, name: str, bits: str) -> QuantumRegister:
+    def from_bits(cls, name, bits):
         state = np.zeros(2 ** len(bits), dtype=complex)
-        state[int(bits, 2)] = 1.0
-        return cls(name=name, size=len(bits), state=state)
+        state[int(bits, 2)] = 1
+        return cls(name, len(bits), state)
 
-    def apply(self, u: np.ndarray, offset: int) -> None:
-        m = int(u.shape[0]).bit_length() - 1
-        rest = self.size - offset - m
-        if offset < 0 or rest < 0:
-            raise EmulatorError(
-                f"Gate on qubits [{offset}:{offset + m}] does not fit in register '{self.name}' of size {self.size}"
-            )
-        # Reshape into (left, target, right) axes to apply U without building I (x) U (x) I.
-        psi = self.state.reshape(2**offset, 2**m, 2**rest)
+    def split(self, offset, num_qubits):
+        rest = self.size - offset - num_qubits
+        return self.state.reshape(2 ** offset, 2 ** num_qubits, 2 ** rest)
+
+    def apply(self, u, offset):
+        num_qubits = int(np.log2(len(u)))
+        if offset + num_qubits > self.size:
+            raise EmulatorError(f"gate does not fit in register {self.name}")
+        psi = self.split(offset, num_qubits)
         self.state = np.einsum("ij,ajb->aib", u, psi).reshape(-1)
 
-    def probabilities(self, offset: int = 0, num_qubits: int | None = None) -> np.ndarray:
+    def probabilities(self, offset=0, num_qubits=None):
         if num_qubits is None:
             num_qubits = self.size - offset
-        rest = self.size - offset - num_qubits
-        amps = self.state.reshape(2**offset, 2**num_qubits, 2**rest)
-        return (np.abs(amps) ** 2).sum(axis=(0, 2))
+        return (np.abs(self.split(offset, num_qubits)) ** 2).sum(axis=(0, 2))
 
-    def measure(self, rng: np.random.Generator, offset: int = 0, num_qubits: int | None = None) -> str:
+    def measure(self, rng, offset=0, num_qubits=None):
         if num_qubits is None:
             num_qubits = self.size - offset
         probs = self.probabilities(offset, num_qubits)
         total = probs.sum()
-        if abs(total - 1.0) > 1e-6:
-            raise EmulatorError(f"Register '{self.name}' is not normalized (norm^2 = {total})")
-        outcome = int(rng.choice(len(probs), p=probs / total))
+        if abs(total - 1) > 1e-6:
+            raise EmulatorError(f"register {self.name} is not normalized")
+        result = rng.choice(len(probs), p=probs / total)
 
-        shape = (2**offset, 2**num_qubits, 2 ** (self.size - offset - num_qubits))
-        collapsed = np.zeros(shape, dtype=complex)
-        collapsed[:, outcome, :] = self.state.reshape(shape)[:, outcome, :] / np.sqrt(probs[outcome])
+        psi = self.split(offset, num_qubits)
+        collapsed = np.zeros(psi.shape, dtype=complex)
+        collapsed[:, result, :] = psi[:, result, :] / np.sqrt(probs[result])
         self.state = collapsed.reshape(-1)
-        return f"{outcome:0{num_qubits}b}"
 
-    def format_state(self, precision: int = 4) -> str:
-        cutoff = 10 ** (-precision - 1)
-        terms = [
-            f"({_format_complex(amp, precision)})|{index:0{self.size}b}>"
-            for index, amp in enumerate(self.state)
-            if abs(amp) >= cutoff
-        ]
+        return format(result, f"0{num_qubits}b")
+
+    def format_state(self, p=4):
+        terms = []
+        for i, amp in enumerate(self.state):
+            if abs(amp) >= 10 ** (-p - 1):
+                terms.append(f"({fmt_complex(amp, p)})|{i:0{self.size}b}>")
         return " + ".join(terms) or "0"
 
 
-def _format_complex(z: complex, precision: int) -> str:
-    re_part = 0.0 if abs(z.real) < 10**-precision else z.real
-    im_part = 0.0 if abs(z.imag) < 10**-precision else z.imag
-    if im_part == 0.0:
-        return f"{re_part:.{precision}f}"
-    if re_part == 0.0:
-        return f"{im_part:.{precision}f}i"
-    sign = "+" if im_part >= 0 else "-"
-    return f"{re_part:.{precision}f}{sign}{abs(im_part):.{precision}f}i"
-
-
-@dataclass
 class TraceStep:
-    line_no: int
-    description: str
-    states: dict[str, np.ndarray]
+    def __init__(self, line_no, description, states):
+        self.line_no = line_no
+        self.description = description
+        self.states = states
 
 
-@dataclass
 class RunResult:
-    registers: dict[str, QuantumRegister]
-    classical: dict[str, str]
-    trace: list[TraceStep] = field(default_factory=list)
+    def __init__(self, registers, classical, trace):
+        self.registers = registers
+        self.classical = classical
+        self.trace = trace
 
-    def format_report(self, precision: int = 4) -> str:
-        cutoff = 10 ** (-precision - 1)
-        lines = ["Final quantum state:"]
+    def format_report(self, p=4):
+        out = ["Final quantum state:"]
         for reg in self.registers.values():
-            lines.append(f"  {reg.name} ({reg.size}q) = {reg.format_state(precision)}")
-        lines.append("Probabilities:")
+            out.append(f"  {reg.name} ({reg.size}q) = {reg.format_state(p)}")
+
+        out.append("Probabilities:")
         for reg in self.registers.values():
-            for index, p in enumerate(reg.probabilities()):
-                if p > cutoff:
-                    lines.append(f"  {reg.name} |{index:0{reg.size}b}>: {p:.{precision}f}")
-        lines.append("Measurement results:")
-        if self.classical:
-            for name, bits in self.classical.items():
-                lines.append(f"  {name} = {bits}")
-        else:
-            lines.append("  (none)")
-        return "\n".join(lines)
+            for i, prob in enumerate(reg.probabilities()):
+                if prob > 10 ** (-p - 1):
+                    out.append(f"  {reg.name} |{i:0{reg.size}b}>: {prob:.{p}f}")
+
+        out.append("Measurement results:")
+        if not self.classical:
+            out.append("  (none)")
+        for name, bits in self.classical.items():
+            out.append(f"  {name} = {bits}")
+
+        return "\n".join(out)
 
 
 class Emulator:
-    def __init__(self, seed: int | None = None) -> None:
+    def __init__(self, seed=None):
         self.rng = np.random.default_rng(seed)
 
-    def run(self, program: Program, trace: bool = False) -> RunResult:
-        registers: dict[str, QuantumRegister] = {}
-        classical: dict[str, str] = {}
-        steps: list[TraceStep] = []
+    def run(self, program, trace=False):
+        regs = {}
+        bits = {}
+        steps = []
 
         for op in program.instructions:
-            description = self._execute(op, registers, classical)
+            desc = self.step(op, regs, bits)
             if trace:
-                steps.append(
-                    TraceStep(
-                        line_no=op.line_no,
-                        description=description,
-                        states={name: reg.state.copy() for name, reg in registers.items()},
-                    )
-                )
-        return RunResult(registers=registers, classical=classical, trace=steps)
+                snapshot = {name: r.state.copy() for name, r in regs.items()}
+                steps.append(TraceStep(op.line_no, desc, snapshot))
 
-    def run_shots(self, program: Program, shots: int) -> dict[str, Counter[str]]:
-        if shots < 1:
-            raise ValueError("shots must be >= 1")
-        counts: dict[str, Counter[str]] = {}
+        return RunResult(regs, bits, steps)
+
+    def run_shots(self, program, shots):
+        counts = {}
         for _ in range(shots):
-            result = self.run(program)
-            for name, bits in result.classical.items():
-                counts.setdefault(name, Counter())[bits] += 1
+            for name, value in self.run(program).classical.items():
+                counts.setdefault(name, Counter())[value] += 1
         return counts
 
-    def _execute(
-        self,
-        op: Instruction,
-        registers: dict[str, QuantumRegister],
-        classical: dict[str, str],
-    ) -> str:
+    def step(self, op, regs, bits):
         if isinstance(op, InitOp):
-            info = op.register
-            registers[info.name] = QuantumRegister.from_bits(info.name, info.initial_bits)
-            return f"INITIALIZE {info.name} |{info.initial_bits}>"
-
-        if isinstance(op, (SelectOp, DefineUnitaryOp)):
-            return f"{op.OP_NAME} (no state change)"
+            r = op.register
+            regs[r.name] = QuantumRegister.from_bits(r.name, r.initial_bits)
+            return f"INITIALIZE {r.name} |{r.initial_bits}>"
 
         if isinstance(op, ApplyOp):
-            reg = self._register(registers, op.root_name, op.line_no)
+            reg = regs[op.root_name]
             reg.apply(build_matrix(op.expr), op.offset)
-            self._check_norm(reg, op.line_no)
-            return f"APPLY {op.unitary_name} -> {op.root_name}[{op.offset}:{op.offset + op.num_qubits}]"
+            norm = np.vdot(reg.state, reg.state).real
+            if abs(norm - 1) > 1e-9:
+                raise EmulatorError(f"line {op.line_no}: state is no longer normalized")
+            end = op.offset + op.num_qubits
+            return f"APPLY {op.unitary_name} -> {op.root_name}[{op.offset}:{end}]"
 
         if isinstance(op, MeasureOp):
-            reg = self._register(registers, op.root_name, op.line_no)
-            bits = reg.measure(self.rng, op.offset, op.num_qubits)
-            classical[op.dest] = bits
-            return f"MEASURE {op.root_name}[{op.offset}:{op.offset + op.num_qubits}] -> {op.dest} = {bits}"
+            reg = regs[op.root_name]
+            bits[op.dest] = reg.measure(self.rng, op.offset, op.num_qubits)
+            end = op.offset + op.num_qubits
+            return f"MEASURE {op.root_name}[{op.offset}:{end}] -> {op.dest} = {bits[op.dest]}"
 
-        raise EmulatorError(f"Line {op.line_no}: unsupported instruction {op!r}")
-
-    @staticmethod
-    def _register(registers: dict[str, QuantumRegister], name: str, line_no: int) -> QuantumRegister:
-        if name not in registers:
-            raise EmulatorError(f"Line {line_no}: register '{name}' used before INITIALIZE")
-        return registers[name]
-
-    @staticmethod
-    def _check_norm(reg: QuantumRegister, line_no: int) -> None:
-        norm = float(np.vdot(reg.state, reg.state).real)
-        if abs(norm - 1.0) > _NORM_TOLERANCE:
-            raise EmulatorError(f"Line {line_no}: state of '{reg.name}' lost normalization ({norm})")
+        return f"{op.OP_NAME} (no state change)"
 
 
-def run_program(program: Program, seed: int | None = None, trace: bool = False) -> RunResult:
-    return Emulator(seed).run(program, trace=trace)
+def run_program(program, seed=None, trace=False):
+    return Emulator(seed).run(program, trace)
