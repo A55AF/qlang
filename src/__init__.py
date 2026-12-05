@@ -1,5 +1,3 @@
-"""Public API for qlang."""
-
 from src.assembler import assemble, assemble_file
 from src.emulator import Emulator, EmulatorError, QuantumRegister, RunResult, run_program
 from src.matrices import build_matrix, expand_operator

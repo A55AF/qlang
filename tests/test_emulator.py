@@ -47,7 +47,6 @@ def test_composite_operations_match_linear_algebra():
         A CONCAT X H
         B TENSOR H X
         C INVERSE S
-        D CONTROL X
         """
     )
     H = np.array([[1, 1], [1, -1]]) * S2
@@ -55,14 +54,13 @@ def test_composite_operations_match_linear_algebra():
     assert np.allclose(build_matrix(program.unitaries["A"]), X @ H)
     assert np.allclose(build_matrix(program.unitaries["B"]), np.kron(H, X))
     assert np.allclose(build_matrix(program.unitaries["C"]), np.diag([1, -1j]))
-    assert np.allclose(build_matrix(program.unitaries["D"]), gate_matrix("CNOT"))
 
 
 def test_reshape_apply_matches_identity_padding():
     rng = np.random.default_rng(1)
     psi = rng.normal(size=16) + 1j * rng.normal(size=16)
     psi /= np.linalg.norm(psi)
-    u = build_matrix(assemble("U CONTROL H").unitaries["U"])
+    u = build_matrix(assemble("A TENSOR H R_(pi/3)\nU CONCAT CNOT A").unitaries["U"])
     for offset in range(3):
         reg = QuantumRegister(name="R", size=4, state=psi.copy())
         reg.apply(u, offset)
@@ -145,7 +143,7 @@ def test_inverse_undoes_a_circuit():
 
 
 def test_controlled_gate_on_subregister():
-    state = state_of("INITIALIZE R [110]\nSELECT SUB R 1 2\nCX CONTROL X\nAPPLY CX SUB")
+    state = state_of("INITIALIZE R [110]\nSELECT SUB R 1 2\nAPPLY CNOT SUB")
     assert np.isclose(abs(state[0b111]), 1)
 
 

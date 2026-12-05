@@ -1,5 +1,3 @@
-"""Intermediate representation and diagnostics for quantum assembly programs."""
-
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field

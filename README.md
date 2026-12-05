@@ -94,7 +94,6 @@ print(Emulator(seed=1).run_shots(program, 1000))   # {'RES': Counter({'00': ...,
 | Composition | `<U> CONCAT <U1> <U2>` | Sequential product $U_1 \cdot U_2$ (`U1` and `U2` must have the same qubit count). |
 | Tensor product | `<U> TENSOR <U1> <U2>` | Kronecker product $U_1 \otimes U_2$ (`qubits(U) = qubits(U1) + qubits(U2)`). |
 | Inverse | `<U> INVERSE <U1>` | Conjugate transpose $U_1^\dagger$ (same qubit count as `U1`). |
-| Controlled-$U$ | `<U> CONTROL <U1>` | Controlled gate $|0\rangle\langle 0| \otimes I + |1\rangle\langle 1| \otimes U_1$ (`1 + qubits(U1)` qubits, control on qubit 0). |
 
 ### Qubit ordering and built-in gates
 
@@ -172,7 +171,7 @@ Error: Line 2: Dimension mismatch in APPLY: 'H' operates on 1 qubit(s), but 'R' 
 Each $n$-qubit register ($n \ge 1$) holds its own $2^n$-element complex state vector.
 
 1. `INITIALIZE R [bits]` allocates $2^n$ zeros with `1.0` at index `int(bits, 2)`.
-2. `build_matrix` (`src/matrices.py`) builds and caches the $2^m \times 2^m$ unitary matrix for primitive and composite expressions (`CONCAT`, `TENSOR`, `INVERSE`, `CONTROL`).
+2. `build_matrix` (`src/matrices.py`) builds and caches the $2^m \times 2^m$ unitary matrix for primitive and composite expressions (`CONCAT`, `TENSOR`, `INVERSE`).
 3. `APPLY U S` on slice `[k, k+m)` of an $n$-qubit register computes $(I_{2^k} \otimes U \otimes I_{2^{n-k-m}})|\psi\rangle$ by reshaping the state to $(2^k, 2^m, 2^{n-k-m})$ and contracting $U$ against the middle axis. This matches `expand_operator` (checked in `test_reshape_apply_matches_identity_padding`) without allocating a $2^n \times 2^n$ matrix, so 20-qubit registers run in under a second (tested across 1 to 5 qubits in the unit suite).
 4. `MEASURE S RES` sums $|c_k|^2$ over basis states matching each slice outcome $x$, samples $x$ according to $P(x)$, zeroes inconsistent amplitudes, divides the surviving slice by $\sqrt{P(x)}$, and records `x` in `RES`.
 5. Every `APPLY` verifies that the state vector remains normalized.
@@ -205,7 +204,7 @@ Measurement counts over 1000 shots:
 
 ## Limitations and open items
 
-- `CONCAT A B` multiplies matrices as $A \cdot B$ (so `B` acts on the state first), qubit 0 is the most significant bit, and `CONTROL` places the control on qubit 0. If you want the opposite convention, `src/matrices.py` is the single place to change.
+- `CONCAT A B` multiplies matrices as $A \cdot B$ (so `B` acts on the state first), and qubit 0 is the most significant bit. If you want the opposite convention, `src/matrices.py` is the single place to change.
 - `SELECT` slices a contiguous range of qubits. Gates between non-adjacent qubits (such as a `CNOT` between qubits 0 and 2) require `SWAP` gates first.
 - `--shots` counts outcomes per classical variable independently, so joint correlations across two separate `MEASURE` variables (such as `FIRST == SECOND` in `partial_measure.ql`) do not show up in the shot summary; `test_partial_measurement_collapses_rest_of_register` checks them on individual runs.
 - `tests/test_assembler.py` covers core validation and redefinition snapshots; additional Chapter 7 edge-case tests (Exercise 7.2.1, Example 7.2.3, Exercise 7.2.4, angle parsing edge cases, invalid `I<n>` sizes, and assembler CLI flags) are still open.

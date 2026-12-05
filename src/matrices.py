@@ -30,13 +30,6 @@ def phase_shift(theta):
     return np.array([[1, 0], [0, np.exp(1j * theta)]], dtype=complex)
 
 
-def controlled(u):
-    n = len(u)
-    m = np.eye(2 * n, dtype=complex)
-    m[n:, n:] = u
-    return m
-
-
 @lru_cache(maxsize=None)
 def build_matrix(expr):
     m = np.array(make_matrix(expr), dtype=complex)
@@ -62,8 +55,6 @@ def make_matrix(expr):
         return np.kron(build_matrix(a), build_matrix(b))
     if kind == "INVERSE":
         return build_matrix(expr.children[0]).conj().T
-    if kind == "CONTROL":
-        return controlled(build_matrix(expr.children[0]))
 
     raise ValueError("unknown unitary kind: " + kind)
 

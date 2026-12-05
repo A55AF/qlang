@@ -1,12 +1,10 @@
-"""Built-in gate definitions, angle parsing, and reserved-name checks."""
-
 import math
 import re
 
 from src.program import UnitaryExpr
 
 COMMAND_OPS = frozenset({"INITIALIZE", "SELECT", "APPLY", "MEASURE"})
-UNARY_UNITARY_OPS = frozenset({"INVERSE", "CONTROL"})
+UNARY_UNITARY_OPS = frozenset({"INVERSE"})
 BINARY_UNITARY_OPS = frozenset({"CONCAT", "TENSOR"})
 KEYWORDS = COMMAND_OPS | UNARY_UNITARY_OPS | BINARY_UNITARY_OPS
 
@@ -54,7 +52,6 @@ def _parse_pi_term(expr: str) -> float:
 
 
 def parse_angle(expr: str) -> tuple[float, str]:
-    """Parse an angle literal like 'pi/4', '-pi/2', '2*pi/3', or '1.5'."""
     compact = "".join(expr.split())
     if not compact:
         raise ValueError("Empty angle expression in R_(...)")

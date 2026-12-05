@@ -45,7 +45,7 @@ Four symbol kinds share the program namespace:
 - Unitary variables (such as `U`, `HI`, `BINV`) store primitive or composite unitary expressions.
 - Classical result variables (such as `RES`, `FIRST`) store measured bitstrings.
 
-Keywords (`INITIALIZE`, `SELECT`, `APPLY`, `MEASURE`, `CONCAT`, `TENSOR`, `INVERSE`, `CONTROL`), fixed gate names (`H`, `X`, `Y`, `Z`, `S`, `T`, `I`, `CNOT`, `SWAP`, `TOFFOLI`), valid power-of-two identity names (`I2`, `I4`, `I8`, ...), and any name starting with `R_` are reserved and cannot be bound as user identifiers. Plain names such as `R`, `R1`, `S1`, or `I3` are not reserved (`I3` fails if used as a gate because 3 is not a power of two).
+Keywords (`INITIALIZE`, `SELECT`, `APPLY`, `MEASURE`, `CONCAT`, `TENSOR`, `INVERSE`), fixed gate names (`H`, `X`, `Y`, `Z`, `S`, `T`, `I`, `CNOT`, `SWAP`, `TOFFOLI`), valid power-of-two identity names (`I2`, `I4`, `I8`, ...), and any name starting with `R_` are reserved and cannot be bound as user identifiers. Plain names such as `R`, `R1`, `S1`, or `I3` are not reserved (`I3` fails if used as a gate because 3 is not a power of two).
 
 ### Instruction set
 
@@ -68,7 +68,6 @@ Unitary macros take a destination identifier first, followed by the operator key
 | Concatenation | `<U> CONCAT <U1> <U2>` | $q(U_1)$ (requires $q(U_1) = q(U_2)$) | Matrix product $U_1 U_2$. Because state vectors are column vectors $U|\psi\rangle$, $U_2$ acts on the state first and $U_1$ acts second. |
 | Tensor product | `<U> TENSOR <U1> <U2>` | $q(U_1) + q(U_2)$ | Kronecker product $U_1 \otimes U_2$, applying $U_1$ to the leading qubits and $U_2$ to the following qubits. |
 | Inverse | `<U> INVERSE <U1>` | $q(U_1)$ | Conjugate transpose (adjoint) $U_1^\dagger = U_1^{-1}$, which undoes $U_1$. |
-| Controlled gate | `<U> CONTROL <U1>` | $1 + q(U_1)$ | Controlled-$U_1$: qubit 0 is the control and qubits $1 \dots q(U_1)$ are the target. |
 
 ### Built-in gates and angle grammar
 
@@ -84,7 +83,7 @@ Chapter 7 defines the universal family $\{H, R_\theta, I_n, \text{CNOT}\}$. `qla
 | `T` | 1 | $\begin{bmatrix}1 & 0 \\ 0 & e^{i\pi/4}\end{bmatrix}$ (equal to `R_(pi/4)`) |
 | `R_(<theta>)` | 1 | $\begin{bmatrix}1 & 0 \\ 0 & e^{i\theta}\end{bmatrix}$ |
 | `I` or `I<2^k>` | $k$ ($2^k \ge 2$) | $2^k \times 2^k$ identity matrix $I_{2^k}$ (`I` aliases `I2`, `I4` is 2 qubits, `I8` is 3 qubits, and so on). |
-| `CNOT` | 2 | $\begin{bmatrix}1&0&0&0\\0&1&0&0\\0&0&0&1\\0&0&1&0\end{bmatrix}$ (control on qubit 0, target on qubit 1; equal to `CONTROL X`). |
+| `CNOT` | 2 | $\begin{bmatrix}1&0&0&0\\0&1&0&0\\0&0&0&1\\0&0&1&0\end{bmatrix}$ (control on qubit 0, target on qubit 1). |
 | `SWAP` | 2 | $\begin{bmatrix}1&0&0&0\\0&0&1&0\\0&1&0&0\\0&0&0&1\end{bmatrix}$ |
 | `TOFFOLI` | 3 | $8 \times 8$ controlled-controlled-NOT (controls on qubits 0 and 1, target on qubit 2; swaps $\|110\rangle \leftrightarrow \|111\rangle$). |
 
@@ -129,9 +128,7 @@ Qubit 0 is the leftmost (most significant) bit of the binary index $x$. A basis 
 
 ### Unitary matrix construction and subregister gate application
 
-`build_matrix(expr)` in `src/matrices.py` recursively builds the $2^m \times 2^m$ unitary matrix for any `UnitaryExpr` tree and caches the result with `@lru_cache(maxsize=None)` (marking cached arrays read-only so callers cannot mutate shared matrices). General controlled unitaries (`CONTROL U1`) are built as the block-diagonal matrix:
-
-$$C(U_1) = |0\rangle\langle 0| \otimes I_{2^m} + |1\rangle\langle 1| \otimes U_1 = \begin{bmatrix} I_{2^m} & 0 \\ 0 & U_1 \end{bmatrix}$$
+`build_matrix(expr)` in `src/matrices.py` recursively builds the $2^m \times 2^m$ unitary matrix for any `UnitaryExpr` tree and caches the result with `@lru_cache(maxsize=None)` (marking cached arrays read-only so callers cannot mutate shared matrices).
 
 When `APPLY U TARGET` targets a slice of $m$ contiguous qubits starting at `offset` within an $N$-qubit root register, the textbook operator on the full register is:
 
@@ -456,14 +453,14 @@ Error: Line 3: SELECT range [1:3] exceeds size 2 of 'R'
 The `pytest` suite contains 48 tests across `tests/test_assembler.py` and `tests/test_emulator.py`:
 
 - `tests/test_assembler.py` checks nested `SELECT` offset resolution (`R1 -> S1 -> S2 -> Q0`), composite gate declarations, snapshot preservation across `U` and `RES` redefinitions, warning line numbers, and `AssemblerError` diagnostics for unknown mnemonics, dimension mismatches in `APPLY` and `CONCAT`, out-of-bounds `SELECT` ranges, reserved names, and undefined unitaries.
-- `tests/test_emulator.py` verifies unitarity ($U^\dagger U = I$) for every built-in gate, algebraic identities ($H^2 = I$, $T^2 = S$, $S^2 = Z$, $R_\pi = Z$, $R_{\pi/2} = S$, $R_{\pi/4} = T$, $XY = iZ$), equivalence of `CONCAT`/`TENSOR`/`INVERSE`/`CONTROL` against explicit NumPy linear algebra, equivalence of tensor-reshape `apply()` against `expand_operator()` ($I \otimes U \otimes I$) on random normalized 4-qubit states, `CNOT` and `TOFFOLI` truth tables, 5-qubit GHZ construction, `INVERSE` round-trips, `CONTROL` on subregisters, partial-measurement collapse and repeatable re-measurement, RNG seed reproducibility, multi-register independence, register re-initialization, and CLI output modes.
+- `tests/test_emulator.py` verifies unitarity ($U^\dagger U = I$) for every built-in gate, algebraic identities ($H^2 = I$, $T^2 = S$, $S^2 = Z$, $R_\pi = Z$, $R_{\pi/2} = S$, $R_{\pi/4} = T$, $XY = iZ$), equivalence of `CONCAT`/`TENSOR`/`INVERSE` against explicit NumPy linear algebra, equivalence of tensor-reshape `apply()` against `expand_operator()` ($I \otimes U \otimes I$) on random normalized 4-qubit states, `CNOT` and `TOFFOLI` truth tables, 5-qubit GHZ construction, `INVERSE` round-trips, `CNOT` on subregisters, partial-measurement collapse and repeatable re-measurement, RNG seed reproducibility, multi-register independence, register re-initialization, and CLI output modes.
 
 | Project requirement (`.markdowns/.description.md`) | Implementation in `qlang` |
 | :--- | :--- |
-| Chapter 7 assembly instruction set | `INITIALIZE`, `SELECT`, `APPLY`, `MEASURE`, `CONCAT`, `TENSOR`, `INVERSE`, `CONTROL` (`src/assembler.py`, `src/gates.py`). |
+| Chapter 7 assembly instruction set | `INITIALIZE`, `SELECT`, `APPLY`, `MEASURE`, `CONCAT`, `TENSOR`, `INVERSE` (`src/assembler.py`, `src/gates.py`). |
 | Initialize quantum registers | `INITIALIZE <R> <SIZE>` and `INITIALIZE <R> [<BITS>]` (`InitOp`, `QuantumRegister.from_bits`). |
 | Single-qubit and multi-qubit gates | `H`, `X`, `Y`, `Z`, `S`, `T`, `R_(theta)`, `I<2^k>`, `CNOT`, `SWAP`, `TOFFOLI`, plus `TENSOR` and `CONCAT` (`src/matrices.py`). |
-| Controlled operations | `CONTROL <U1>` block-diagonal builder (`controlled()`), `CNOT`, and `TOFFOLI`. |
+| Controlled operations | `CNOT` (2-qubit controlled-NOT) and `TOFFOLI` (3-qubit controlled-controlled-NOT). |
 | Select qubits from a register | `SELECT <S> <TARGET> <OFFSET> <NUMQUBITS>` with arbitrary nesting resolved to root offsets. |
 | Measure qubits and store results | `MEASURE <TARGET> <RES>` storing observed classical bitstrings in `RunResult.classical`. |
 | Parse, validate, and catch invalid instructions/operands/indices | `_tokenize_line`, `_AssemblerState`, and `AssemblerError` with 1-based line diagnostics. |

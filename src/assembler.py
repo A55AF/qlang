@@ -1,5 +1,3 @@
-"""Parser and semantic validator for quantum assembly."""
-
 import re
 from pathlib import Path
 
@@ -30,7 +28,6 @@ _UNITARY_MACRO_OPS = UNARY_UNITARY_OPS | BINARY_UNITARY_OPS
 
 
 def _tokenize_line(raw_line: str, line_no: int) -> list[str]:
-    """Strip # comments and split on whitespace outside parentheses."""
     code = raw_line.split("#", 1)[0]
     tokens: list[str] = []
     current: list[str] = []
@@ -301,11 +298,10 @@ class _AssemblerState:
         if op in UNARY_UNITARY_OPS:
             _require_arity(tokens, 3, f"<U> {op} <U1>", line_no, raw_line)
             u1 = self.resolve_unitary(tokens[2], line_no, raw_line)
-            num_qubits = u1.num_qubits + (1 if op == "CONTROL" else 0)
             expr = UnitaryExpr(
                 kind=op,
                 label=f"{op}({u1.label})",
-                num_qubits=num_qubits,
+                num_qubits=u1.num_qubits,
                 children=(u1,),
             )
         else:

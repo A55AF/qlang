@@ -17,11 +17,10 @@ def test_valid_chapter7_program() -> None:
     # Build composite gates and apply them
     U1 TENSOR H H
     U2 CONCAT R_(pi/4) R_(pi/2)
-    CH CONTROL H
     U2_INV INVERSE U2
 
     APPLY U1 R         # 2 qubits on R
-    APPLY CH S2        # 2 qubits on S2 -> R1[2:4]
+    APPLY CNOT S2      # 2 qubits on S2 -> R1[2:4]
     APPLY U2_INV Q0    # 1 qubit on Q0 -> R1[2:3]
     MEASURE R RES
     """
@@ -39,7 +38,7 @@ def test_valid_chapter7_program() -> None:
     apply_ops = [op for op in program.instructions if isinstance(op, ApplyOp)]
     assert [(op.unitary_name, op.root_name, op.offset, op.num_qubits) for op in apply_ops] == [
         ("U1", "R", 0, 2),
-        ("CH", "R1", 2, 2),
+        ("CNOT", "R1", 2, 2),
         ("U2_INV", "R1", 2, 1),
     ]
     assert isinstance(program.instructions[0], InitOp)
