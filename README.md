@@ -2,7 +2,7 @@
 
 `qlang` is a quantum assembly parser, validator, and state-vector emulator in Python, modeled on the QRAM language in Chapter 7 (*Programming Languages*) of *Quantum Computing for Computer Scientists* by Yanofsky and Mannucci.
 
-Everything is implemented from scratch without Qiskit, Cirq, PennyLane, or any other quantum computing library. The assembler uses only the Python standard library at runtime, the emulator uses NumPy strictly for array and linear algebra operations (`kron`, matrix products, `einsum`), and the test suite uses `pytest` (48 tests).
+Everything is implemented from scratch without Qiskit, Cirq, PennyLane, or any other quantum computing library. The assembler uses only the Python standard library at runtime, the emulator uses NumPy strictly for array and linear algebra operations (`kron`, matrix products, `einsum`), and the test suite uses `pytest` (194 tests).
 
 ## Project structure
 
@@ -207,4 +207,4 @@ Measurement counts over 1000 shots:
 - `CONCAT A B` multiplies matrices as $A \cdot B$ (so `B` acts on the state first), and qubit 0 is the most significant bit. If you want the opposite convention, `src/matrices.py` is the single place to change.
 - `SELECT` slices a contiguous range of qubits. Gates between non-adjacent qubits (such as a `CNOT` between qubits 0 and 2) require `SWAP` gates first.
 - `--shots` counts outcomes per classical variable independently, so joint correlations across two separate `MEASURE` variables (such as `FIRST == SECOND` in `partial_measure.ql`) do not show up in the shot summary; `test_partial_measurement_collapses_rest_of_register` checks them on individual runs.
-- `tests/test_assembler.py` covers core validation and redefinition snapshots; additional Chapter 7 edge-case tests (Exercise 7.2.1, Example 7.2.3, Exercise 7.2.4, angle parsing edge cases, invalid `I<n>` sizes, and assembler CLI flags) are still open.
+- `tests/test_assembler.py` and `tests/test_assembler_edge_cases.py` cover validation, angle parsing, `I<n>` sizes, naming rules, redefinition and re-initialization, summary/JSON output, and the assembler CLI. Tests based on the book's Chapter 7 exercises (Exercise 7.2.1, Example 7.2.3, Exercise 7.2.4) are still open.

@@ -450,9 +450,10 @@ Error: Line 3: SELECT range [1:3] exceeds size 2 of 'R'
 
 ## Automated test coverage and requirements mapping
 
-The `pytest` suite contains 48 tests across `tests/test_assembler.py` and `tests/test_emulator.py`:
+The `pytest` suite contains 194 tests across `tests/test_assembler.py`, `tests/test_assembler_edge_cases.py`, and `tests/test_emulator.py`:
 
 - `tests/test_assembler.py` checks nested `SELECT` offset resolution (`R1 -> S1 -> S2 -> Q0`), composite gate declarations, snapshot preservation across `U` and `RES` redefinitions, warning line numbers, and `AssemblerError` diagnostics for unknown mnemonics, dimension mismatches in `APPLY` and `CONCAT`, out-of-bounds `SELECT` ranges, reserved names, and undefined unitaries.
+- `tests/test_assembler_edge_cases.py` covers the tokenizer (comments, blank lines, tabs, CRLF, case rules, parentheses), every `INITIALIZE`/`SELECT`/`APPLY`/`MEASURE` operand error, nested `SELECT` offsets, composite gate widths and labels, `I<n>` sizes, valid and invalid `R_(<theta>)` angles, reserved and invalid identifiers, cross-kind name clashes, redefinition warnings, subregister invalidation on re-initialization, `format_summary` and `to_dict` output, `assemble_file`, and the validation-only CLI (summary, errors, missing file, warnings, `--json`, stdin).
 - `tests/test_emulator.py` verifies unitarity ($U^\dagger U = I$) for every built-in gate, algebraic identities ($H^2 = I$, $T^2 = S$, $S^2 = Z$, $R_\pi = Z$, $R_{\pi/2} = S$, $R_{\pi/4} = T$, $XY = iZ$), equivalence of `CONCAT`/`TENSOR`/`INVERSE` against explicit NumPy linear algebra, equivalence of tensor-reshape `apply()` against `expand_operator()` ($I \otimes U \otimes I$) on random normalized 4-qubit states, `CNOT` and `TOFFOLI` truth tables, 5-qubit GHZ construction, `INVERSE` round-trips, `CNOT` on subregisters, partial-measurement collapse and repeatable re-measurement, RNG seed reproducibility, multi-register independence, register re-initialization, and CLI output modes.
 
 | Project requirement (`.markdowns/.description.md`) | Implementation in `qlang` |
